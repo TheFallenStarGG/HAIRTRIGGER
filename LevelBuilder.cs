@@ -1,0 +1,172 @@
+using UnityEngine;
+
+// Builds the whole test arena from primitives at runtime.
+public static class LevelBuilder
+{
+    public static readonly Vector3 SpawnPos = new Vector3(0f, 0.05f, -25f);
+
+    static Transform root;
+    static Material mFloor, mWall, mConcrete, mCrate, mMetal, mAccent, mTargetBody, mTargetHead;
+    static Material[] mContainers;
+
+    public static void Build()
+    {
+        root = new GameObject("Level").transform;
+
+        mFloor = GameMaterials.Lit(Color.white, 0.12f, 0f, ProcTex.Concrete(new Color(0.52f, 0.53f, 0.55f), 256, 4, 0.12f, 1), 30f);
+        mWall = GameMaterials.Lit(Color.white, 0.1f, 0f, ProcTex.Concrete(new Color(0.62f, 0.61f, 0.58f), 256, 0, 0.1f, 2), 1f);
+        mConcrete = GameMaterials.Lit(Color.white, 0.12f, 0f, ProcTex.Concrete(new Color(0.46f, 0.47f, 0.49f), 256, 0, 0.14f, 3), 1f);
+        mCrate = GameMaterials.Lit(Color.white, 0.2f, 0f, ProcTex.Concrete(new Color(0.55f, 0.37f, 0.19f), 128, 0, 0.22f, 4), 1f);
+        mMetal = GameMaterials.Lit(new Color(0.22f, 0.24f, 0.27f), 0.55f, 0.75f);
+        mAccent = GameMaterials.Lit(new Color(0.95f, 0.72f, 0.1f), 0.35f, 0.1f);
+        mContainers = new[]
+        {
+            GameMaterials.Lit(new Color(0.70f, 0.17f, 0.13f), 0.5f, 0.35f),
+            GameMaterials.Lit(new Color(0.12f, 0.33f, 0.62f), 0.5f, 0.35f),
+            GameMaterials.Lit(new Color(0.16f, 0.50f, 0.28f), 0.5f, 0.35f),
+            GameMaterials.Lit(new Color(0.88f, 0.52f, 0.12f), 0.5f, 0.35f),
+        };
+        mTargetBody = GameMaterials.Lit(new Color(0.85f, 0.22f, 0.16f), 0.3f, 0f);
+        mTargetHead = GameMaterials.Lit(new Color(0.95f, 0.85f, 0.7f), 0.3f, 0f);
+
+        // floor and outer walls
+        Box("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(64f, 1f, 64f), mFloor);
+        float wh = 8f;
+        Box("WallN", new Vector3(0f, wh / 2f, 31.5f), new Vector3(66f, wh, 1f), mWall);
+        Box("WallS", new Vector3(0f, wh / 2f, -31.5f), new Vector3(66f, wh, 1f), mWall);
+        Box("WallE", new Vector3(31.5f, wh / 2f, 0f), new Vector3(1f, wh, 64f), mWall);
+        Box("WallW", new Vector3(-31.5f, wh / 2f, 0f), new Vector3(1f, wh, 64f), mWall);
+
+        // corner pillars
+        foreach (var sx in new[] { -1f, 1f })
+            foreach (var sz in new[] { -1f, 1f })
+                Box("Pillar", new Vector3(sx * 27f, 3.5f, sz * 27f), new Vector3(1.6f, 7f, 1.6f), mConcrete);
+
+        // central tower: platform on four posts, stairs on the +Z side
+        Box("Platform", new Vector3(0f, 2.75f, 0f), new Vector3(10f, 0.5f, 10f), mConcrete);
+        foreach (var sx in new[] { -4.5f, 4.5f })
+            foreach (var sz in new[] { -4.5f, 4.5f })
+                Box("Post", new Vector3(sx, 1.25f, sz), new Vector3(1f, 2.5f, 1f), mMetal);
+        Box("RailBack", new Vector3(0f, 3.5f, -4.85f), new Vector3(10f, 1f, 0.3f), mMetal);
+        Box("RailL", new Vector3(-4.85f, 3.5f, 0f), new Vector3(0.3f, 1f, 9.4f), mMetal);
+        Box("RailR", new Vector3(4.85f, 3.5f, 0f), new Vector3(0.3f, 1f, 9.4f), mMetal);
+        for (int i = 0; i < 12; i++)
+        {
+            float h = 0.25f * (i + 1);
+            float z = 5f + (11 - i) * 0.8f + 0.4f;
+            Box("Step", new Vector3(0f, h / 2f, z), new Vector3(4f, h, 0.8f), mConcrete);
+        }
+
+        // shipping containers (colored)
+        Container(-18f, -11.8f, 0f, 0);
+        Container(18f, -12f, 0f, 1);
+        Container(-21f, 12f, 90f, 2);
+        Container(21f, 10f, 90f, 3);
+        Container(11f, -8f, 35f, 1);
+        Container(-10f, -17f, 70f, 3);
+        Container(9f, 21f, 0f, 0);
+        Container(-8f, 22f, 20f, 2);
+
+        // ramp up to the first container roof
+        Box("Ramp", new Vector3(-18f, 1.2f, -18.55f), new Vector3(2.4f, 0.3f, 8f), mConcrete, new Vector3(-20f, 0f, 0f));
+
+        // low cover walls
+        LowWall(-10f, 0f, 0f, 6f);
+        LowWall(11f, 2f, 90f, 5f);
+        LowWall(0f, -11f, 0f, 8f);
+        LowWall(15f, 17f, 30f, 6f);
+        LowWall(-13f, 19f, -25f, 6f);
+
+        // crates / stacks: x, z, size, stack height
+        Crates(-4f, -19f, 1.6f, 1);
+        Crates(-2.2f, -19.9f, 1.2f, 1);
+        Crates(3f, -15f, 1.5f, 2);
+        Crates(14f, -19f, 1.6f, 1);
+        Crates(-14f, -6f, 1.6f, 2);
+        Crates(24f, -3f, 1.5f, 1);
+        Crates(-25f, 2f, 1.6f, 1);
+        Crates(13f, 9f, 1.4f, 3);
+        Crates(-6f, 12f, 1.5f, 2);
+        Crates(26f, 24f, 1.6f, 2);
+        Crates(-27f, -22f, 1.5f, 2);
+
+        // yellow hazard strips on the platform edge
+        Box("Hazard", new Vector3(0f, 3.02f, 4.6f), new Vector3(10f, 0.04f, 0.4f), mAccent);
+
+        StaticBatchingUtility.Combine(root.gameObject);
+
+        BuildTargets();
+    }
+
+    static GameObject Box(string name, Vector3 pos, Vector3 size, Material m, Vector3 euler = default(Vector3))
+    {
+        var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        g.name = name;
+        g.transform.SetParent(root, false);
+        g.transform.localPosition = pos;
+        g.transform.localScale = size;
+        g.transform.localEulerAngles = euler;
+        g.GetComponent<Renderer>().sharedMaterial = m;
+        g.isStatic = true;
+        return g;
+    }
+
+    static void Container(float x, float z, float yaw, int colorIdx)
+    {
+        Box("Container", new Vector3(x, 1.35f, z), new Vector3(2.4f, 2.7f, 6f), mContainers[colorIdx % mContainers.Length], new Vector3(0f, yaw, 0f));
+    }
+
+    static void LowWall(float x, float z, float yaw, float len)
+    {
+        Box("LowWall", new Vector3(x, 0.65f, z), new Vector3(len, 1.3f, 0.5f), mConcrete, new Vector3(0f, yaw, 0f));
+    }
+
+    static void Crates(float x, float z, float size, int stack)
+    {
+        for (int i = 0; i < stack; i++)
+            Box("Crate", new Vector3(x, size * (i + 0.5f), z), new Vector3(size, size, size), mCrate, new Vector3(0f, 12f * i + x * 3f, 0f));
+    }
+
+    static void BuildTargets()
+    {
+        var troot = new GameObject("Targets").transform;
+        Vector3[] spots =
+        {
+            new Vector3(0f, 0f, 18f), new Vector3(-12f, 0f, 10f), new Vector3(12f, 0f, 14f),
+            new Vector3(-22f, 0f, -2f), new Vector3(22f, 0f, -6f), new Vector3(-8f, 0f, 26f),
+            new Vector3(8f, 0f, 27f), new Vector3(25f, 0f, 18f), new Vector3(-26f, 0f, 22f),
+            new Vector3(0f, 0f, -9f), new Vector3(0f, 3f, -3f), new Vector3(-3f, 3f, 2f),
+            new Vector3(-18f, 2.7f, -11.8f),
+        };
+        foreach (var p in spots)
+        {
+            Vector3 look = SpawnPos - p; look.y = 0f;
+            var rot = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look) : Quaternion.identity;
+            MakeTarget(troot, p, rot);
+        }
+    }
+
+    static void MakeTarget(Transform parent, Vector3 pos, Quaternion rot)
+    {
+        var t = new GameObject("Target");
+        t.transform.SetParent(parent, false);
+        t.transform.position = pos;
+        t.transform.rotation = rot;
+        var cap = t.AddComponent<CapsuleCollider>();
+        cap.height = 1.8f; cap.radius = 0.38f; cap.center = new Vector3(0f, 0.9f, 0f);
+        Part(PrimitiveType.Cylinder, t.transform, new Vector3(0f, 0.75f, 0f), new Vector3(0.62f, 0.65f, 0.36f), mTargetBody);
+        Part(PrimitiveType.Sphere, t.transform, new Vector3(0f, 1.62f, 0f), new Vector3(0.34f, 0.36f, 0.34f), mTargetHead);
+        Part(PrimitiveType.Cube, t.transform, new Vector3(0f, 0.95f, -0.19f), new Vector3(0.36f, 0.36f, 0.03f), mAccent);
+        t.AddComponent<Target>();
+    }
+
+    static void Part(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Material m)
+    {
+        var g = GameObject.CreatePrimitive(type);
+        Object.Destroy(g.GetComponent<Collider>());
+        g.transform.SetParent(parent, false);
+        g.transform.localPosition = pos;
+        g.transform.localScale = scale;
+        g.GetComponent<Renderer>().sharedMaterial = m;
+    }
+}

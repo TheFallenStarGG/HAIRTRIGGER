@@ -1,0 +1,4 @@
+# One asset per line:  name|direct download URL (zip or single file)
+# Lines starting with # are ignored. Files land in Assets/Downloaded/<name>/ during CI.
+# Example (fill in a real direct link, then remove the leading #):
+# quaternius-animations|https://example.com/path/to/pack.zip
