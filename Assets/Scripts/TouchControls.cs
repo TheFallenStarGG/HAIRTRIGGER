@@ -5,7 +5,7 @@ using UnityEngine.UI;
 // Builds the whole touch HUD in code and turns multi-touch input into game input.
 //   left side of the screen  -> floating move stick
 //   right side               -> free look (drag)
-//   buttons                  -> FIRE (hold), JUMP, RELOAD, SPRINT (toggle, ends when the stick is released)
+//   buttons                  -> FIRE (hold), JUMP, RELOAD, SPRINT (toggle), AIM (toggle, aim down sights)
 [DefaultExecutionOrder(-100)]
 public class TouchControls : MonoBehaviour
 {
@@ -14,22 +14,26 @@ public class TouchControls : MonoBehaviour
     public static Vector2 LookPixels { get; private set; }
     public static bool FireHeld { get; private set; }
     public static bool SprintHeld { get; private set; }
+    public static bool AdsOn { get; private set; }
 
     static bool jumpQueued, reloadQueued;
     public static bool ConsumeJump() { bool r = jumpQueued; jumpQueued = false; return r; }
     public static bool ConsumeReload() { bool r = reloadQueued; reloadQueued = false; return r; }
+    public static void CancelAds() { AdsOn = false; }
 
-    enum Role { None, Joystick, Look, Fire, Jump, Reload, Sprint }
+    enum Role { None, Joystick, Look, Fire, Jump, Reload, Sprint, Ads }
 
     readonly Dictionary<int, Role> roles = new Dictionary<int, Role>();
     readonly Vector3[] corners = new Vector3[4];
     readonly Vector2 joyIdle = new Vector2(330f, 290f);   // canvas units
     readonly RectTransform[] crossBars = new RectTransform[4];
+    readonly Image[] crossImgs = new Image[4];
     readonly Image[] hitBars = new Image[4];
+    Image dotImg;
 
     Canvas canvas;
-    RectTransform joyBase, joyKnob, fireRT, jumpRT, reloadRT, sprintRT;
-    Image joyBaseImg, joyKnobImg, fireImg, jumpImg, reloadImg, sprintImg;
+    RectTransform joyBase, joyKnob, fireRT, jumpRT, reloadRT, sprintRT, adsRT;
+    Image joyBaseImg, joyKnobImg, fireImg, jumpImg, reloadImg, sprintImg, adsImg;
     Text ammoText, fpsText;
     Font font;
     Sprite circle, ring;
@@ -45,6 +49,7 @@ public class TouchControls : MonoBehaviour
     void Awake()
     {
         I = this;
+        AdsOn = false;
         font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         circle = MakeCircle(128, 0f);
         ring = MakeCircle(256, 0.93f);
@@ -72,17 +77,17 @@ public class TouchControls : MonoBehaviour
         jumpRT = Button("Jump", c, BR, new Vector2(-480f, 140f), 150f, "JUMP", out jumpImg);
         reloadRT = Button("Reload", c, BR, new Vector2(-480f, 350f), 130f, "RELOAD", out reloadImg);
         sprintRT = Button("Sprint", c, BR, new Vector2(-210f, 520f), 130f, "SPRINT", out sprintImg);
+        adsRT = Button("Ads", c, BR, new Vector2(-470f, 560f), 140f, "AIM", out adsImg);
 
         // crosshair
-        Vector2[] dirs = { new Vector2(1f, 0f), new Vector2(-1f, 0f), new Vector2(0f, 1f), new Vector2(0f, -1f) };
         for (int i = 0; i < 4; i++)
         {
             var rt = MakeRT("Cross" + i, c, MID, Vector2.zero, i < 2 ? new Vector2(20f, 4f) : new Vector2(4f, 20f));
-            Img(rt, circle, new Color(1f, 1f, 1f, 0.9f));
+            crossImgs[i] = Img(rt, circle, new Color(1f, 1f, 1f, 0.9f));
             crossBars[i] = rt;
         }
         var dot = MakeRT("CrossDot", c, MID, Vector2.zero, new Vector2(5f, 5f));
-        Img(dot, circle, new Color(1f, 1f, 1f, 0.9f));
+        dotImg = Img(dot, circle, new Color(1f, 1f, 1f, 0.9f));
 
         // hit marker (4 diagonal ticks)
         for (int i = 0; i < 4; i++)
@@ -193,6 +198,7 @@ public class TouchControls : MonoBehaviour
         if (Hit(jumpRT, p)) return Role.Jump;
         if (Hit(reloadRT, p)) return Role.Reload;
         if (Hit(sprintRT, p)) return Role.Sprint;
+        if (Hit(adsRT, p)) return Role.Ads;
         if (p.x < Screen.width * 0.42f && joyId == -1) return Role.Joystick;
         return Role.Look;
     }
@@ -217,7 +223,8 @@ public class TouchControls : MonoBehaviour
                 if (nr == Role.Joystick) { joyId = t.fingerId; joyCenter = t.position; }
                 else if (nr == Role.Jump) jumpQueued = true;
                 else if (nr == Role.Reload) reloadQueued = true;
-                else if (nr == Role.Sprint) sprintToggle = !sprintToggle;
+                else if (nr == Role.Sprint) { sprintToggle = !sprintToggle; if (sprintToggle) AdsOn = false; }
+                else if (nr == Role.Ads) AdsOn = !AdsOn;
             }
             else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
             {
@@ -250,6 +257,7 @@ public class TouchControls : MonoBehaviour
 
         if (!joyActive) { joyId = -1; sprintToggle = false; }
         SprintHeld = sprintToggle && Move.sqrMagnitude > 0.04f;
+        if (SprintHeld) AdsOn = false;
 
         // ---- visuals
         if (joyActive)
@@ -270,10 +278,16 @@ public class TouchControls : MonoBehaviour
         jumpImg.color = new Color(1f, 1f, 1f, jumpDown ? 0.55f : 0.25f);
         reloadImg.color = new Color(1f, 1f, 1f, reloadDown ? 0.55f : 0.25f);
         sprintImg.color = sprintToggle ? new Color(0.4f, 0.8f, 1f, 0.6f) : new Color(1f, 1f, 1f, 0.25f);
+        adsImg.color = AdsOn ? new Color(0.4f, 0.8f, 1f, 0.6f) : new Color(1f, 1f, 1f, 0.25f);
 
         spreadCur = Mathf.Lerp(spreadCur, spreadTarget, Time.deltaTime * 14f);
         Vector2[] dirs = { new Vector2(1f, 0f), new Vector2(-1f, 0f), new Vector2(0f, 1f), new Vector2(0f, -1f) };
         for (int i = 0; i < 4; i++) crossBars[i].anchoredPosition = dirs[i] * (14f + spreadCur);
+
+        // the sights are the aiming reference while aiming down them
+        float ca = 0.9f * (1f - Mathf.Clamp01(WeaponController.AdsBlend * 1.6f));
+        for (int i = 0; i < 4; i++) crossImgs[i].color = new Color(1f, 1f, 1f, ca);
+        dotImg.color = new Color(1f, 1f, 1f, ca);
 
         if (hitTimer > 0f) hitTimer -= Time.deltaTime;
         float ha = Mathf.Clamp01(hitTimer / 0.18f);
