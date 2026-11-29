@@ -105,8 +105,18 @@ public static class LevelBuilder
     {
         var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
         g.name = name;
-        // guarantee a collider exists (and that the BoxCollider type is referenced, so builds keep it)
-        if (g.GetComponent<Collider>() == null) g.AddComponent<BoxCollider>();
+
+        // Make sure a BoxCollider exists. Reading/setting its properties below is what makes the
+        // build keep the native BoxCollider class (a bare type reference was not enough).
+        var col = g.GetComponent<BoxCollider>();
+        if (col == null) col = g.AddComponent<BoxCollider>();
+        if (col != null)
+        {
+            col.center = Vector3.zero;
+            col.size = Vector3.one;
+            col.isTrigger = false;
+        }
+
         g.transform.SetParent(root, false);
         g.transform.localPosition = pos;
         g.transform.localScale = size;
