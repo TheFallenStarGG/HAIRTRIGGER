@@ -19,20 +19,66 @@ public class GunParts
 
 public static class GunMagSplit
 {
-    // Region (as fractions of the gun's length / height) whose triangles become the magazine.
-    // If the cut looks wrong in game, these are the numbers to tune.
+    // Fallback region (fractions of the gun's length / height) used only when the magazine cannot be found as
+    // its own piece of the mesh. If a gun needs it and the cut looks wrong, these are the numbers to tune.
     public static float MagFrom = 0.43f;   // rear edge, 0 = stock end, 1 = muzzle
     public static float MagTo = 0.72f;     // front edge (the mag curves forward)
     public static float MagTopH = 0.36f;   // only below this fraction of the gun's height
+
+    // short description of what the splitter did (shown by DebugOverlay)
+    public static string Info = "mag: not split";
 
     class Item
     {
         public MeshRenderer R; public Mesh M; public Vector3[] V, N;
         public List<int>[] Body, Mag;
+        public int[] Root;   // connected-piece id for every vertex (vertices at the same position are welded)
+    }
+
+    class Piece
+    {
+        public float MinY = 1e9f, MaxY = -1e9f, MinZ = 1e9f, MaxZ = -1e9f;
+        public int Tris;
+    }
+
+    static int Find(int[] p, int a)
+    {
+        while (p[a] != a) { p[a] = p[p[a]]; a = p[a]; }
+        return a;
+    }
+
+    // Labels every vertex with the id of the connected piece of mesh it belongs to.
+    static void ComputePieces(Item it, float tol)
+    {
+        var weld = new Dictionary<Vector3Int, int>();
+        var w = new int[it.V.Length];
+        for (int i = 0; i < it.V.Length; i++)
+        {
+            var k = new Vector3Int(Mathf.RoundToInt(it.V[i].x / tol), Mathf.RoundToInt(it.V[i].y / tol), Mathf.RoundToInt(it.V[i].z / tol));
+            int id;
+            if (!weld.TryGetValue(k, out id)) { id = weld.Count; weld[k] = id; }
+            w[i] = id;
+        }
+        var par = new int[weld.Count];
+        for (int i = 0; i < par.Length; i++) par[i] = i;
+        for (int s = 0; s < it.M.subMeshCount; s++)
+        {
+            var tr = it.M.GetTriangles(s);
+            for (int i = 0; i + 2 < tr.Length; i += 3)
+            {
+                int ra = Find(par, w[tr[i]]), rb = Find(par, w[tr[i + 1]]);
+                if (ra != rb) par[ra] = rb;
+                int r0 = Find(par, w[tr[i]]), rc = Find(par, w[tr[i + 2]]);
+                if (r0 != rc) par[r0] = rc;
+            }
+        }
+        it.Root = new int[it.V.Length];
+        for (int i = 0; i < it.V.Length; i++) it.Root[i] = Find(par, w[i]);
     }
 
     public static GunParts Split(Transform gun)
     {
+        Info = "mag: split failed";
         var root = gun.Find("GunModel");
         if (root == null) return null;
         var items = new List<Item>();
@@ -43,7 +89,7 @@ public static class GunMagSplit
             var mf = r.GetComponent<MeshFilter>();
             if (mf == null || mf.sharedMesh == null) continue;
             var m = mf.sharedMesh;
-            if (!m.isReadable) return null;
+            if (!m.isReadable) { Info = "mag: mesh not readable"; return null; }
             Matrix4x4 M = gun.worldToLocalMatrix * r.localToWorldMatrix;
             var src = m.vertices; var nrm = m.normals;
             var it = new Item { R = r, M = m, V = new Vector3[src.Length], N = new Vector3[src.Length] };
@@ -81,10 +127,53 @@ public static class GunMagSplit
         if (rearY > -1e8f) parts.SightRear = new Vector3(0f, rearY, rearZ);
         if (frontY > -1e8f) parts.SightFront = new Vector3(0f, frontY, frontZ);
 
+        // ---- find the magazine as its own connected piece of the mesh:
+        // it is the piece that reaches the lowest part of the gun, is the tallest of those, and is short
+        // front-to-back (a whole-gun piece, e.g. a pistol's slide + grip, is rejected)
+        int magItem = -1, magRoot = -1;
+        int totalTris = 0;
+        foreach (var it in items) for (int s = 0; s < it.M.subMeshCount; s++) totalTris += it.M.GetTriangles(s).Length / 3;
+        float tol = Mathf.Max(1e-5f, size.z * 0.0005f);
+        float yLow = mn.y + 0.35f * size.y;
+        float bestExt = 0f;
+        for (int ii = 0; ii < items.Count; ii++)
+        {
+            var it = items[ii];
+            ComputePieces(it, tol);
+            var pieces = new Dictionary<int, Piece>();
+            for (int s = 0; s < it.M.subMeshCount; s++)
+            {
+                var tr = it.M.GetTriangles(s);
+                for (int i = 0; i + 2 < tr.Length; i += 3)
+                {
+                    int rt = it.Root[tr[i]];
+                    Piece p;
+                    if (!pieces.TryGetValue(rt, out p)) { p = new Piece(); pieces[rt] = p; }
+                    p.Tris++;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        Vector3 v = it.V[tr[i + k]];
+                        if (v.y < p.MinY) p.MinY = v.y; if (v.y > p.MaxY) p.MaxY = v.y;
+                        if (v.z < p.MinZ) p.MinZ = v.z; if (v.z > p.MaxZ) p.MaxZ = v.z;
+                    }
+                }
+            }
+            foreach (var kv in pieces)
+            {
+                var p = kv.Value;
+                if (p.MinY > yLow) continue;                         // doesn't reach the bottom of the gun
+                if (p.Tris < 12 || p.Tris > totalTris / 2) continue;
+                if (p.MaxZ - p.MinZ > size.z * 0.45f) continue;      // too long to be a magazine
+                float ext = p.MaxY - p.MinY;
+                if (ext > bestExt) { bestExt = ext; magItem = ii; magRoot = kv.Key; }
+            }
+        }
+
         // ---- classify triangles
         int total = 0, magCount = 0;
-        foreach (var it in items)
+        for (int ii = 0; ii < items.Count; ii++)
         {
+            var it = items[ii];
             int sc = it.M.subMeshCount;
             it.Body = new List<int>[sc]; it.Mag = new List<int>[sc];
             for (int s = 0; s < sc; s++)
@@ -93,16 +182,22 @@ public static class GunMagSplit
                 var tr = it.M.GetTriangles(s);
                 for (int i = 0; i + 2 < tr.Length; i += 3)
                 {
-                    Vector3 c = (it.V[tr[i]] + it.V[tr[i + 1]] + it.V[tr[i + 2]]) / 3f;
-                    float f = (c.z - mn.z) / size.z, h = (c.y - mn.y) / size.y;
-                    bool isMag = f >= MagFrom && f <= MagTo && h <= MagTopH;
+                    bool isMag;
+                    if (magItem >= 0) isMag = ii == magItem && it.Root[tr[i]] == magRoot;
+                    else
+                    {
+                        Vector3 c = (it.V[tr[i]] + it.V[tr[i + 1]] + it.V[tr[i + 2]]) / 3f;
+                        float f = (c.z - mn.z) / size.z, h = (c.y - mn.y) / size.y;
+                        isMag = f >= MagFrom && f <= MagTo && h <= MagTopH;
+                    }
                     var l = isMag ? it.Mag[s] : it.Body[s];
                     l.Add(tr[i]); l.Add(tr[i + 1]); l.Add(tr[i + 2]);
                     total++; if (isMag) magCount++;
                 }
             }
         }
-        if (magCount < 12 || magCount > total / 2) return parts;   // nothing sensible to cut: leave the model alone
+        Info = "mag: " + (magItem >= 0 ? "piece" : "region") + " " + magCount + "/" + total + " tris";
+        if (magCount < 12 || magCount > total / 2) { Info += " (rejected)"; return parts; }   // nothing sensible to cut: leave the model alone
 
         // ---- magazine centre + slide axis
         Vector3 sum = Vector3.zero; int n = 0; float minY = 1e9f, maxY = -1e9f;
