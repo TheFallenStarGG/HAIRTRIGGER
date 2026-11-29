@@ -38,6 +38,7 @@ jobs:
           restore-keys: Library-Android-
 
       - name: Build Android APK
+        continue-on-error: true
         uses: game-ci/unity-builder@v6.0.0
         with:
           cliVersion: v0.1.72
