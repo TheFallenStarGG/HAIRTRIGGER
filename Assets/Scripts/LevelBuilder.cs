@@ -96,12 +96,17 @@ public static class LevelBuilder
         StaticBatchingUtility.Combine(root.gameObject);
 
         BuildTargets();
+
+        // make sure every collider is at its final position before the first physics query
+        Physics.SyncTransforms();
     }
 
     static GameObject Box(string name, Vector3 pos, Vector3 size, Material m, Vector3 euler = default(Vector3))
     {
         var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
         g.name = name;
+        // guarantee a collider exists (and that the BoxCollider type is referenced, so builds keep it)
+        if (g.GetComponent<Collider>() == null) g.AddComponent<BoxCollider>();
         g.transform.SetParent(root, false);
         g.transform.localPosition = pos;
         g.transform.localScale = size;
