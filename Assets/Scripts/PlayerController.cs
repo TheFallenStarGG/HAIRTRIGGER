@@ -45,7 +45,8 @@ public class PlayerController : MonoBehaviour
     void Update()
     {
         if (cc == null) return;
-        float dt = Time.deltaTime;
+        // cap the step so a long frame (e.g. right after the level builds) can't launch us through the floor
+        float dt = Mathf.Min(Time.deltaTime, 0.05f);
 
         // look
         Vector2 d = TouchControls.LookPixels * LookSensitivity * (1080f / Mathf.Max(Screen.height, 1));
@@ -100,6 +101,7 @@ public class PlayerController : MonoBehaviour
             transform.position = LevelBuilder.SpawnPos;
             cc.enabled = true;
             vy = 0f;
+            horizVel = Vector3.zero;
         }
     }
 }
