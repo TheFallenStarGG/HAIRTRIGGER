@@ -47,9 +47,10 @@ public class PlayerController : MonoBehaviour
         if (cc == null) return;
         // cap the step so a long frame (e.g. right after the level builds) can't launch us through the floor
         float dt = Mathf.Min(Time.deltaTime, 0.05f);
+        float ads = WeaponController.AdsBlend;
 
-        // look
-        Vector2 d = TouchControls.LookPixels * LookSensitivity * (1080f / Mathf.Max(Screen.height, 1));
+        // look (slower while aiming down sights)
+        Vector2 d = TouchControls.LookPixels * LookSensitivity * Mathf.Lerp(1f, 0.55f, ads) * (1080f / Mathf.Max(Screen.height, 1));
         LookDeltaDeg = d;
         transform.Rotate(0f, d.x, 0f);
         pitch = Mathf.Clamp(pitch - d.y, -85f, 85f);
@@ -59,10 +60,10 @@ public class PlayerController : MonoBehaviour
         // move
         Vector2 m = TouchControls.Move;
         bool jumpPressed = TouchControls.ConsumeJump();
-        IsSprinting = TouchControls.SprintHeld && m.y > 0.3f && !TouchControls.FireHeld;
+        IsSprinting = TouchControls.SprintHeld && m.y > 0.3f && !TouchControls.FireHeld && !TouchControls.AdsOn;
         Vector3 wish = transform.right * m.x + transform.forward * m.y;
         if (wish.sqrMagnitude > 1f) wish.Normalize();
-        Vector3 target = wish * (IsSprinting ? SprintSpeed : WalkSpeed);
+        Vector3 target = wish * (IsSprinting ? SprintSpeed : WalkSpeed * Mathf.Lerp(1f, 0.6f, ads));
         bool grounded = cc.isGrounded;
         horizVel = Vector3.MoveTowards(horizVel, target, (grounded ? 45f : 8f) * dt);
 
@@ -89,10 +90,12 @@ public class PlayerController : MonoBehaviour
             stepSrc.PlayOneShot(stepClip);
         }
         landDip = Mathf.Lerp(landDip, 0f, dt * 9f);
-        camRoot.localPosition = new Vector3(Mathf.Sin(bobT) * 0.012f * walkAmt,
-            1.62f + Mathf.Abs(Mathf.Sin(bobT)) * 0.025f * walkAmt - landDip, 0f);
+        float bobK = 1f - 0.6f * ads;
+        camRoot.localPosition = new Vector3(Mathf.Sin(bobT) * 0.012f * walkAmt * bobK,
+            1.62f + Mathf.Abs(Mathf.Sin(bobT)) * 0.025f * walkAmt * bobK - landDip, 0f);
 
-        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, IsSprinting ? 80f : 72f, dt * 6f);
+        float fovTarget = Mathf.Lerp(IsSprinting ? 80f : 72f, 54f, ads);
+        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fovTarget, dt * 8f);
 
         // fell out of the world
         if (transform.position.y < -30f)
