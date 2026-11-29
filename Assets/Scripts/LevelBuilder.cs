@@ -1,6 +1,9 @@
+using System.Collections.Generic;
 using UnityEngine;
 
-// Builds the whole test arena from primitives at runtime.
+// Builds the whole test arena from primitives at runtime (collision and gameplay layout never change).
+// When the CI-downloaded packs exist (see tools/asset_sources.txt) it also dresses the arena with road tiles and
+// city buildings and swaps the dummy targets for animated characters. Missing packs just mean the old look.
 public static class LevelBuilder
 {
     public static readonly Vector3 SpawnPos = new Vector3(0f, 0.05f, -25f);
@@ -8,10 +11,12 @@ public static class LevelBuilder
     static Transform root;
     static Material mFloor, mWall, mConcrete, mCrate, mMetal, mAccent, mTargetBody, mTargetHead;
     static Material[] mContainers;
+    static int charIndex;
 
     public static void Build()
     {
         root = new GameObject("Level").transform;
+        charIndex = 0;
 
         mFloor = GameMaterials.Lit(Color.white, 0.12f, 0f, ProcTex.Concrete(new Color(0.52f, 0.53f, 0.55f), 256, 4, 0.12f, 1), 30f);
         mWall = GameMaterials.Lit(Color.white, 0.1f, 0f, ProcTex.Concrete(new Color(0.62f, 0.61f, 0.58f), 256, 0, 0.1f, 2), 1f);
@@ -95,6 +100,7 @@ public static class LevelBuilder
 
         StaticBatchingUtility.Combine(root.gameObject);
 
+        DressCity();
         BuildTargets();
 
         // make sure every collider is at its final position before the first physics query
@@ -142,6 +148,89 @@ public static class LevelBuilder
             Box("Crate", new Vector3(x, size * (i + 0.5f), z), new Vector3(size, size, size), mCrate, new Vector3(0f, 12f * i + x * 3f, 0f));
     }
 
+    // ------------------------------------------------------------------ downloaded city dressing (visual only, no colliders)
+    // Road tiles are laid over the floor and buildings from the city kits line the outside of the arena walls.
+    static void DressCity()
+    {
+        try
+        {
+            var roadPrefab = AssetLibrary.Best("city-roads", n => n.Contains("road") && n.Contains("straight"));
+            if (roadPrefab == null) roadPrefab = AssetLibrary.Best("city-roads", n => n.Contains("road"));
+            var buildings = AssetLibrary.All("city-commercial", n => n.StartsWith("building"));
+            buildings.AddRange(AssetLibrary.All("city-suburban", n => n.StartsWith("building")));
+            if (roadPrefab == null && buildings.Count == 0) return;
+
+            var city = new GameObject("City").transform;
+
+            // kit scale: one road tile is 8 m wide; buildings from the same kits share that scale
+            const float tile = 8f;
+            float scale = 1f;
+            GameObject reference = roadPrefab != null ? roadPrefab : buildings[0];
+            float target = roadPrefab != null ? tile : 10f;
+            var probe = AssetLibrary.Place(reference, null, 1f, false);
+            var sz = AssetLibrary.SizeOf(probe.gameObject);
+            Object.DestroyImmediate(probe.gameObject);
+            float foot = Mathf.Max(sz.x, sz.z);
+            if (foot > 0.001f) scale = target / foot;
+
+            if (roadPrefab != null)
+            {
+                for (int ix = -4; ix < 4; ix++)
+                    for (int iz = -4; iz < 4; iz++)
+                    {
+                        var t = AssetLibrary.Place(roadPrefab, city, scale, false);
+                        t.position = new Vector3((ix + 0.5f) * tile, 0.02f, (iz + 0.5f) * tile);
+                    }
+            }
+
+            if (buildings.Count > 0)
+            {
+                var rng = new System.Random(7);
+                // north/south rows span the full width, east/west rows fit between them
+                BuildingRow(city, buildings, rng, scale, 0, -50f, 50f);
+                BuildingRow(city, buildings, rng, scale, 1, -50f, 50f);
+                BuildingRow(city, buildings, rng, scale, 2, -33f, 33f);
+                BuildingRow(city, buildings, rng, scale, 3, -33f, 33f);
+            }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("City dressing skipped: " + e.Message);
+        }
+    }
+
+    // side: 0 = north (+Z), 1 = south (-Z), 2 = east (+X), 3 = west (-X). Buildings face the arena.
+    static void BuildingRow(Transform city, List<GameObject> list, System.Random rng, float scale, int side, float from, float to)
+    {
+        const float edge = 33f, gap = 1f;
+        float cursor = from;
+        int guard = 0, misses = 0;
+        while (cursor < to && guard++ < 64)
+        {
+            var prefab = list[rng.Next(list.Count)];
+            var b = AssetLibrary.Place(prefab, city, scale, true);
+            var size = AssetLibrary.SizeOf(b.gameObject);
+            float width = Mathf.Max(0.5f, size.x), depth = Mathf.Max(0.5f, size.z);
+            if (cursor + width > to + 0.01f)
+            {
+                Object.DestroyImmediate(b.gameObject);
+                if (++misses > 4) break;
+                continue;
+            }
+            float along = cursor + width * 0.5f;
+            float off = edge + depth * 0.5f;
+            switch (side)
+            {
+                case 0: b.position = new Vector3(along, 0f, off); b.rotation = Quaternion.Euler(0f, 180f, 0f); break;
+                case 1: b.position = new Vector3(along, 0f, -off); b.rotation = Quaternion.identity; break;
+                case 2: b.position = new Vector3(off, 0f, along); b.rotation = Quaternion.Euler(0f, -90f, 0f); break;
+                default: b.position = new Vector3(-off, 0f, along); b.rotation = Quaternion.Euler(0f, 90f, 0f); break;
+            }
+            cursor += width + gap;
+        }
+    }
+
+    // ------------------------------------------------------------------ targets
     static void BuildTargets()
     {
         var troot = new GameObject("Targets").transform;
@@ -169,10 +258,23 @@ public static class LevelBuilder
         t.transform.rotation = rot;
         var cap = t.AddComponent<CapsuleCollider>();
         cap.height = 1.8f; cap.radius = 0.38f; cap.center = new Vector3(0f, 0.9f, 0f);
-        Part(PrimitiveType.Cylinder, t.transform, new Vector3(0f, 0.75f, 0f), new Vector3(0.62f, 0.65f, 0.36f), mTargetBody);
-        Part(PrimitiveType.Sphere, t.transform, new Vector3(0f, 1.62f, 0f), new Vector3(0.34f, 0.36f, 0.34f), mTargetHead);
-        Part(PrimitiveType.Cube, t.transform, new Vector3(0f, 0.95f, -0.19f), new Vector3(0.36f, 0.36f, 0.03f), mAccent);
-        t.AddComponent<Target>();
+
+        // downloaded character model if there is one, otherwise the primitive dummy
+        ModelAnim anim = null;
+        bool model = false;
+        try { model = AssetLibrary.TryCharacter(t.transform, charIndex++, 1.8f, out anim); }
+        catch (System.Exception e) { Debug.LogWarning("Character skipped: " + e.Message); model = false; }
+
+        if (!model)
+        {
+            Part(PrimitiveType.Cylinder, t.transform, new Vector3(0f, 0.75f, 0f), new Vector3(0.62f, 0.65f, 0.36f), mTargetBody);
+            Part(PrimitiveType.Sphere, t.transform, new Vector3(0f, 1.62f, 0f), new Vector3(0.34f, 0.36f, 0.34f), mTargetHead);
+            Part(PrimitiveType.Cube, t.transform, new Vector3(0f, 0.95f, -0.19f), new Vector3(0.36f, 0.36f, 0.03f), mAccent);
+        }
+
+        // Target.Awake collects the renderers, so the visuals above must already exist
+        var tg = t.AddComponent<Target>();
+        tg.anim = anim;
     }
 
     static void Part(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Material m)
