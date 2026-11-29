@@ -17,6 +17,9 @@ public static class AssetLibrary
     static readonly Dictionary<Material, Material> matCache = new Dictionary<Material, Material>();
     static List<GameObject> characters;
 
+    // short description of how the gun model was picked and oriented (shown by DebugOverlay)
+    public static string GunInfo = "gun: not loaded";
+
     // ------------------------------------------------------------------ lookup
     public static GameObject[] Models(string pack)
     {
@@ -192,10 +195,14 @@ public static class AssetLibrary
     // ------------------------------------------------------------------ first-person gun
     // Replaces the primitive rifle with a downloaded gun model. Returns false (and leaves nothing behind) if no
     // usable model exists. muzzleLocal is the muzzle position in the gun's local space.
+    //
+    // Orientation contract (everything in WeaponController / GunMagSplit relies on it):
+    //   barrel along +Z with the muzzle at the +Z end, up = +Y (magazine and grip hang towards -Y).
     public static bool TryGun(Transform gun, out Vector3 muzzleLocal)
     {
         muzzleLocal = new Vector3(0f, 0.012f, 0.83f);
-        var prefab = Pick("guns", "ak47", "ak-47", "ak_47", "ak", "assault", "rifle", "smg", "machine");
+        // AssaultRifle_5 is the full-length black AK; the rest are fallbacks
+        var prefab = Pick("guns", "assaultrifle_5", "ak47", "ak-47", "ak_47", "ak", "assault", "rifle", "smg", "machine");
         if (prefab == null && Models("guns").Length > 0) prefab = Models("guns")[0];
         if (prefab == null) return false;
 
@@ -209,26 +216,35 @@ public static class AssetLibrary
             Prepare(inst);
             inst.transform.SetParent(pivot, false);
             inst.transform.localPosition = Vector3.zero;
-            inst.transform.localRotation = Quaternion.identity;
+            // KEEP the rotation the model was imported with. Blender FBX files carry a -90 degree X rotation on the
+            // root object; resetting it to identity lays the whole gun on its side (magazine pointing sideways).
+            inst.transform.localRotation = prefab.transform.localRotation;
             foreach (var r in inst.GetComponentsInChildren<Renderer>())
             {
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = false;
             }
 
-            // barrel along Z
+            string how;
+            Quaternion fix;
+            if (OrientFromVertices(pivotGo, out fix))
+            {
+                inst.transform.localRotation = fix * inst.transform.localRotation;
+                how = "vertices";
+            }
+            else
+            {
+                // fallback when the mesh is not readable: bounds only (cannot tell up from down)
+                how = "bounds";
+                var b0 = RendererBounds(pivotGo);
+                if (b0.size.x > b0.size.z && b0.size.x >= b0.size.y)
+                    inst.transform.localRotation = Quaternion.Euler(0f, 90f, 0f) * inst.transform.localRotation;
+                var b1 = RendererBounds(pivotGo);
+                if (!MuzzleForward(pivotGo, b1))
+                    inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * inst.transform.localRotation;
+            }
+
             var b = RendererBounds(pivotGo);
-            if (b.size.x > b.size.z && b.size.x >= b.size.y)
-            {
-                inst.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-                b = RendererBounds(pivotGo);
-            }
-            // muzzle towards +Z (the muzzle end is the thinner end)
-            if (!MuzzleForward(pivotGo, b))
-            {
-                inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * inst.transform.localRotation;
-                b = RendererBounds(pivotGo);
-            }
             if (b.size.z < 0.0001f) { Object.Destroy(pivotGo); return false; }
 
             float aspect = b.size.z / Mathf.Max(0.0001f, b.size.y);
@@ -238,30 +254,35 @@ public static class AssetLibrary
             inst.transform.localScale = inst.transform.localScale * s;
             inst.transform.localPosition = want - b.center * s;
 
+            // muzzle = middle of the front-most vertices
+            Vector3 mz;
+            if (MuzzleFromVertices(pivotGo, out mz)) muzzleLocal = mz;
+            else muzzleLocal = new Vector3(0f, want.y + 0.15f * b.size.y * s, want.z + length * 0.5f);
+
             pivot.SetParent(gun, false);
             pivot.localPosition = Vector3.zero;
             pivot.localRotation = Quaternion.identity;
-            muzzleLocal = new Vector3(0f, want.y + 0.15f * b.size.y * s, want.z + length * 0.5f);
+
+            GunInfo = "gun " + prefab.name + "  orient " + how + "  rot " + inst.transform.localEulerAngles.ToString("F0");
             return true;
         }
         catch (System.Exception e)
         {
             Debug.LogWarning("Gun model skipped: " + e.Message);
+            GunInfo = "gun failed: " + e.Message;
             Object.Destroy(pivotGo);
             return false;
         }
     }
 
-    // true when the +Z end of the model is the thinner (barrel) end
-    static bool MuzzleForward(GameObject go, Bounds b)
+    // ---- gun orientation helpers ---------------------------------------------------------------------------
+    // world-space vertices of every mesh under go; null if any mesh is not readable
+    static List<Vector3> WorldVertices(GameObject go)
     {
-        float span = b.size.z;
-        if (span < 0.0001f) return true;
-        float zRear = b.min.z + span * 0.2f, zFront = b.max.z - span * 0.2f;
-        float rMin = float.MaxValue, rMax = float.MinValue, fMin = float.MaxValue, fMax = float.MinValue;
-        bool any = false;
+        var list = new List<Vector3>();
         foreach (var r in go.GetComponentsInChildren<Renderer>())
         {
+            if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer) continue;
             Mesh m = null;
             var mf = r.GetComponent<MeshFilter>();
             if (mf != null) m = mf.sharedMesh;
@@ -271,19 +292,126 @@ public static class AssetLibrary
                 if (sm != null) m = sm.sharedMesh;
             }
             if (m == null) continue;
-            if (!m.isReadable) return true;
+            if (!m.isReadable) return null;
             Matrix4x4 mat = r.localToWorldMatrix;
             var verts = m.vertices;
-            for (int i = 0; i < verts.Length; i++)
-            {
-                Vector3 w = mat.MultiplyPoint3x4(verts[i]);
-                if (w.z <= zRear) { if (w.y < rMin) rMin = w.y; if (w.y > rMax) rMax = w.y; }
-                else if (w.z >= zFront) { if (w.y < fMin) fMin = w.y; if (w.y > fMax) fMax = w.y; }
-            }
-            any = true;
+            for (int i = 0; i < verts.Length; i++) list.Add(mat.MultiplyPoint3x4(verts[i]));
+        }
+        return list;
+    }
+
+    static Vector3 AxisVec(int i)
+    {
+        return i == 0 ? Vector3.right : (i == 1 ? Vector3.up : Vector3.forward);
+    }
+
+    // cross-section (height x width) of the model within the rear or front 12% of its length
+    static float EndArea(List<Vector3> P, Vector3 eL, Vector3 eH, Vector3 eW, float lo, float hi, bool rear)
+    {
+        float span = hi - lo;
+        float hMin = float.MaxValue, hMax = float.MinValue, wMin = float.MaxValue, wMax = float.MinValue;
+        int n = 0;
+        for (int i = 0; i < P.Count; i++)
+        {
+            float l = Vector3.Dot(P[i], eL);
+            bool inWin = rear ? l <= lo + span * 0.12f : l >= hi - span * 0.12f;
+            if (!inWin) continue;
+            float h = Vector3.Dot(P[i], eH), w = Vector3.Dot(P[i], eW);
+            if (h < hMin) hMin = h; if (h > hMax) hMax = h;
+            if (w < wMin) wMin = w; if (w > wMax) wMax = w;
+            n++;
+        }
+        if (n < 3) return 0f;
+        return (hMax - hMin) * (wMax - wMin);
+    }
+
+    // Works out which model axis is the barrel (longest), which is height (second), which end is the muzzle
+    // (thinner end) and which side is up (the magazine and grip hang below the barrel line, the sights stick up).
+    // fix is the rotation to apply so that barrel -> +Z (muzzle at +Z) and up -> +Y.
+    static bool OrientFromVertices(GameObject go, out Quaternion fix)
+    {
+        fix = Quaternion.identity;
+        var P = WorldVertices(go);
+        if (P == null || P.Count < 20) return false;
+
+        Vector3 mn = P[0], mx = P[0];
+        for (int i = 1; i < P.Count; i++) { mn = Vector3.Min(mn, P[i]); mx = Vector3.Max(mx, P[i]); }
+        Vector3 size = mx - mn;
+
+        int[] ax = { 0, 1, 2 };
+        System.Array.Sort(ax, (a, b) => size[b].CompareTo(size[a]));   // longest first
+        Vector3 eL = AxisVec(ax[0]);
+        Vector3 eH = AxisVec(ax[1]);
+        Vector3 eW = Vector3.Cross(eH, eL);
+
+        float lo = float.MaxValue, hi = float.MinValue;
+        for (int i = 0; i < P.Count; i++)
+        {
+            float l = Vector3.Dot(P[i], eL);
+            if (l < lo) lo = l; if (l > hi) hi = l;
+        }
+        // muzzle end = the end with the smaller cross-section; it has to point along +eL
+        float rear = EndArea(P, eL, eH, eW, lo, hi, true);
+        float front = EndArea(P, eL, eH, eW, lo, hi, false);
+        if (front > rear)
+        {
+            eL = -eL;
+            eW = Vector3.Cross(eH, eL);
+            float t = -lo; lo = -hi; hi = t;
+        }
+
+        // up: median height of the front 30% is the barrel line; the side that sticks out further is the magazine/grip
+        var hs = new List<float>();
+        float hMin = float.MaxValue, hMax = float.MinValue;
+        for (int i = 0; i < P.Count; i++)
+        {
+            float l = Vector3.Dot(P[i], eL), h = Vector3.Dot(P[i], eH);
+            if (h < hMin) hMin = h; if (h > hMax) hMax = h;
+            if (l >= hi - (hi - lo) * 0.30f) hs.Add(h);
+        }
+        if (hs.Count < 3) return false;
+        hs.Sort();
+        float med = hs[hs.Count / 2];
+        if ((hMax - med) > (med - hMin)) eH = -eH;     // the big side points along +eH, so flip: it must be -Y
+
+        fix = Quaternion.Inverse(Quaternion.LookRotation(eL, eH));
+        return true;
+    }
+
+    // true when the +Z end of the model is the thinner (barrel) end. Only used when the vertex method is unavailable.
+    static bool MuzzleForward(GameObject go, Bounds b)
+    {
+        float span = b.size.z;
+        if (span < 0.0001f) return true;
+        var P = WorldVertices(go);
+        if (P == null) return true;
+        float zRear = b.min.z + span * 0.2f, zFront = b.max.z - span * 0.2f;
+        float rMin = float.MaxValue, rMax = float.MinValue, fMin = float.MaxValue, fMax = float.MinValue;
+        bool any = false;
+        for (int i = 0; i < P.Count; i++)
+        {
+            Vector3 w = P[i];
+            if (w.z <= zRear) { if (w.y < rMin) rMin = w.y; if (w.y > rMax) rMax = w.y; any = true; }
+            else if (w.z >= zFront) { if (w.y < fMin) fMin = w.y; if (w.y > fMax) fMax = w.y; any = true; }
         }
         if (!any || rMax < rMin || fMax < fMin) return true;
         return (fMax - fMin) <= (rMax - rMin);
+    }
+
+    // centre of the front-most vertices (the muzzle), in the same space as the model's world positions
+    static bool MuzzleFromVertices(GameObject go, out Vector3 muzzle)
+    {
+        muzzle = Vector3.zero;
+        var P = WorldVertices(go);
+        if (P == null || P.Count < 20) return false;
+        float zMin = float.MaxValue, zMax = float.MinValue;
+        for (int i = 0; i < P.Count; i++) { if (P[i].z < zMin) zMin = P[i].z; if (P[i].z > zMax) zMax = P[i].z; }
+        float cut = zMax - (zMax - zMin) * 0.03f;
+        Vector3 sum = Vector3.zero; int n = 0;
+        for (int i = 0; i < P.Count; i++) if (P[i].z >= cut) { sum += P[i]; n++; }
+        if (n == 0) return false;
+        muzzle = new Vector3(sum.x / n, sum.y / n, zMax);
+        return true;
     }
 
     // ------------------------------------------------------------------ enemy characters
