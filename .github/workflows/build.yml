@@ -10,7 +10,6 @@ jobs:
     name: Build APK
     runs-on: ubuntu-latest
     env:
-      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
     steps:
@@ -39,8 +38,9 @@ jobs:
           restore-keys: Library-Android-
 
       - name: Build Android APK
-        uses: game-ci/unity-builder@v4
+        uses: game-ci/unity-builder@v6.0.0
         with:
+          cliVersion: v0.1.72
           unityVersion: 2022.3.62f1
           targetPlatform: Android
           buildMethod: BuildScript.BuildAndroid
