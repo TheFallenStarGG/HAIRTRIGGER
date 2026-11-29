@@ -1,8 +1,10 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// AK-style rifle: procedural viewmodel + procedural animation (idle, walk bob, sprint pose,
+// AK-style rifle: viewmodel + procedural animation (idle, walk bob, sprint pose,
 // jump/land, look sway, recoil, reload), hitscan shooting, muzzle flash, tracers, impact sparks.
+// The gun mesh is a downloaded model when the "guns" pack exists (see tools/asset_sources.txt),
+// otherwise the original primitive rifle.
 public class WeaponController : MonoBehaviour
 {
     const int MagSize = 30;
@@ -78,27 +80,39 @@ public class WeaponController : MonoBehaviour
         gun.SetParent(transform, false);
         gun.localPosition = basePos;
 
-        Part(PrimitiveType.Cube, "Receiver", gun, new Vector3(0f, 0f, 0.04f), Vector3.zero, new Vector3(0.048f, 0.07f, 0.34f), steel);
-        Part(PrimitiveType.Cube, "TopCover", gun, new Vector3(0f, 0.04f, 0.06f), Vector3.zero, new Vector3(0.044f, 0.02f, 0.30f), steel);
-        Part(PrimitiveType.Cube, "RearSight", gun, new Vector3(0f, 0.056f, 0.17f), Vector3.zero, new Vector3(0.03f, 0.014f, 0.04f), steel);
-        Part(PrimitiveType.Cube, "HandguardLow", gun, new Vector3(0f, -0.006f, 0.31f), Vector3.zero, new Vector3(0.054f, 0.048f, 0.22f), wood);
-        Part(PrimitiveType.Cube, "HandguardUp", gun, new Vector3(0f, 0.032f, 0.31f), Vector3.zero, new Vector3(0.046f, 0.026f, 0.22f), wood);
-        Part(PrimitiveType.Cylinder, "GasTube", gun, new Vector3(0f, 0.058f, 0.36f), new Vector3(90f, 0f, 0f), new Vector3(0.022f, 0.15f, 0.022f), steel);
-        Part(PrimitiveType.Cylinder, "Barrel", gun, new Vector3(0f, 0.012f, 0.6f), new Vector3(90f, 0f, 0f), new Vector3(0.013f, 0.2f, 0.013f), steel);
-        Part(PrimitiveType.Cube, "FrontSight", gun, new Vector3(0f, 0.04f, 0.66f), Vector3.zero, new Vector3(0.014f, 0.05f, 0.014f), steel);
-        Part(PrimitiveType.Cylinder, "MuzzleBrake", gun, new Vector3(0f, 0.012f, 0.79f), new Vector3(90f, 0f, 0f), new Vector3(0.02f, 0.03f, 0.02f), steel);
-        Part(PrimitiveType.Cube, "Stock", gun, new Vector3(0f, -0.02f, -0.24f), new Vector3(-4f, 0f, 0f), new Vector3(0.045f, 0.085f, 0.24f), wood);
-        Part(PrimitiveType.Cube, "Grip", gun, new Vector3(0f, -0.085f, -0.04f), new Vector3(-18f, 0f, 0f), new Vector3(0.035f, 0.10f, 0.045f), poly);
+        // downloaded gun model if available (the magazine can't be animated separately on a one-piece mesh,
+        // so a model gun just dips and tilts during reload)
+        Vector3 muzzleLocal = new Vector3(0f, 0.012f, 0.83f);
+        bool modelGun = false;
+        try { modelGun = AssetLibrary.TryGun(gun, out muzzleLocal); }
+        catch (System.Exception e) { Debug.LogWarning("Gun model failed: " + e.Message); modelGun = false; }
+
+        if (!modelGun)
+        {
+            muzzleLocal = new Vector3(0f, 0.012f, 0.83f);
+            Part(PrimitiveType.Cube, "Receiver", gun, new Vector3(0f, 0f, 0.04f), Vector3.zero, new Vector3(0.048f, 0.07f, 0.34f), steel);
+            Part(PrimitiveType.Cube, "TopCover", gun, new Vector3(0f, 0.04f, 0.06f), Vector3.zero, new Vector3(0.044f, 0.02f, 0.30f), steel);
+            Part(PrimitiveType.Cube, "RearSight", gun, new Vector3(0f, 0.056f, 0.17f), Vector3.zero, new Vector3(0.03f, 0.014f, 0.04f), steel);
+            Part(PrimitiveType.Cube, "HandguardLow", gun, new Vector3(0f, -0.006f, 0.31f), Vector3.zero, new Vector3(0.054f, 0.048f, 0.22f), wood);
+            Part(PrimitiveType.Cube, "HandguardUp", gun, new Vector3(0f, 0.032f, 0.31f), Vector3.zero, new Vector3(0.046f, 0.026f, 0.22f), wood);
+            Part(PrimitiveType.Cylinder, "GasTube", gun, new Vector3(0f, 0.058f, 0.36f), new Vector3(90f, 0f, 0f), new Vector3(0.022f, 0.15f, 0.022f), steel);
+            Part(PrimitiveType.Cylinder, "Barrel", gun, new Vector3(0f, 0.012f, 0.6f), new Vector3(90f, 0f, 0f), new Vector3(0.013f, 0.2f, 0.013f), steel);
+            Part(PrimitiveType.Cube, "FrontSight", gun, new Vector3(0f, 0.04f, 0.66f), Vector3.zero, new Vector3(0.014f, 0.05f, 0.014f), steel);
+            Part(PrimitiveType.Cylinder, "MuzzleBrake", gun, new Vector3(0f, 0.012f, 0.79f), new Vector3(90f, 0f, 0f), new Vector3(0.02f, 0.03f, 0.02f), steel);
+            Part(PrimitiveType.Cube, "Stock", gun, new Vector3(0f, -0.02f, -0.24f), new Vector3(-4f, 0f, 0f), new Vector3(0.045f, 0.085f, 0.24f), wood);
+            Part(PrimitiveType.Cube, "Grip", gun, new Vector3(0f, -0.085f, -0.04f), new Vector3(-18f, 0f, 0f), new Vector3(0.035f, 0.10f, 0.045f), poly);
+        }
 
         muzzleTip = new GameObject("MuzzleTip").transform;
         muzzleTip.SetParent(gun, false);
-        muzzleTip.localPosition = new Vector3(0f, 0.012f, 0.83f);
+        muzzleTip.localPosition = muzzleLocal;
 
         magBasePos = new Vector3(0f, -0.04f, 0.11f);
         magHolder = new GameObject("MagHolder").transform;
         magHolder.SetParent(gun, false);
         magHolder.localPosition = magBasePos;
-        Part(PrimitiveType.Cube, "Mag", magHolder, new Vector3(0f, -0.065f, -0.01f), new Vector3(-20f, 0f, 0f), new Vector3(0.038f, 0.15f, 0.07f), poly);
+        if (!modelGun)
+            Part(PrimitiveType.Cube, "Mag", magHolder, new Vector3(0f, -0.065f, -0.01f), new Vector3(-20f, 0f, 0f), new Vector3(0.038f, 0.15f, 0.07f), poly);
 
         // left arm (moves during reload)
         leftArm = new GameObject("LeftArm").transform;
