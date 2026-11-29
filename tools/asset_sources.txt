@@ -1,4 +1,20 @@
-# One asset per line:  name|direct download URL (zip or single file)
-# Lines starting with # are ignored. Files land in Assets/Downloaded/<name>/ during CI.
-# Example (fill in a real direct link, then remove the leading #):
-# quaternius-animations|https://example.com/path/to/pack.zip
+# One asset pack per line:   name|direct download URL|optional fallback URL|optional fallback URL ...
+# Lines starting with # are ignored. Each pack lands in Assets/Resources/Downloaded/<name>/ during CI
+# (never committed: it is in .gitignore). The first URL that works wins; a pack that fails to download
+# is skipped with a warning and the game keeps its built-in primitive version of that part.
+#
+# The pack NAMES below are what the game code looks for, so don't rename them:
+#   guns             -> first-person gun model
+#   anim-lib-1/2     -> enemy character model + idle / death animations
+#   city-roads       -> road tiles for the ground
+#   city-commercial  -> buildings around the arena
+#   city-suburban    -> buildings around the arena
+#
+# All of these are CC0 (public domain): no credits required.
+
+guns|https://opengameart.org/sites/default/files/ultimate_gun_pack_by_quaternius.zip
+anim-lib-1|https://opengameart.org/sites/default/files/universal_animation_librarystandard.zip
+anim-lib-2|https://opengameart.org/sites/default/files/universal_animation_library_2standard.zip
+city-roads|https://opengameart.org/sites/default/files/kenney_city-kit-roads.zip|https://opengameart.org/sites/default/files/kenney_citykitroads_1.1.zip
+city-commercial|https://opengameart.org/sites/default/files/kenney_city-kit-commercial_2.1.zip
+city-suburban|https://opengameart.org/sites/default/files/kenney_city-kit-suburban_2.0.zip
