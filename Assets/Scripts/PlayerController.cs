@@ -8,7 +8,7 @@ public class PlayerController : MonoBehaviour
     public float SprintSpeed = 8.6f;
     public float JumpHeight = 1.2f;
     public float Gravity = -24f;
-    public float LookSensitivity = 0.16f;   // degrees per pixel at 1080p
+    public float LookSensitivity = 0.16f;   // degrees per pixel at 1080p (multiplied by the Settings sensitivity slider)
 
     public float MaxHealth = 100f;
     public float Health = 100f;
@@ -152,7 +152,7 @@ public class PlayerController : MonoBehaviour
         }
         else
         {
-            d = TouchControls.LookPixels * LookSensitivity * Mathf.Lerp(1f, 0.55f, ads) * (1080f / Mathf.Max(Screen.height, 1));
+            d = TouchControls.LookPixels * LookSensitivity * GameSettings.Sensitivity * Mathf.Lerp(1f, 0.55f, ads) * (1080f / Mathf.Max(Screen.height, 1));
             transform.Rotate(0f, d.x, 0f);
             pitch = Mathf.Clamp(pitch - d.y, -85f, 85f);
         }
