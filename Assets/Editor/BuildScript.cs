@@ -22,6 +22,7 @@ public static class BuildScript
         {
             PrepareAssets();
             ConfigurePlayer();
+            ApplyIcon();
 
             string outDir = GetArg("-customBuildPath") ?? "build/Android";
             string outName = GetArg("-customBuildName") ?? "game";
@@ -181,6 +182,68 @@ public static class BuildScript
     static void SetFloat(SerializedObject so, string n, float v) { var p = so.FindProperty(n); if (p != null) p.floatValue = v; else Debug.LogWarning("URP field missing: " + n); }
     static void SetInt(SerializedObject so, string n, int v) { var p = so.FindProperty(n); if (p != null) p.intValue = v; else Debug.LogWarning("URP field missing: " + n); }
     static void SetBool(SerializedObject so, string n, bool v) { var p = so.FindProperty(n); if (p != null) p.boolValue = v; else Debug.LogWarning("URP field missing: " + n); }
+
+    // ------------------------------------------------------------------ app icon
+    // Upload a square PNG named icon.png (any capitalisation) to the repo root and it becomes the app icon.
+    // No icon.png, or any problem with it, just means Unity's default icon is used; this never fails the build.
+    static void ApplyIcon()
+    {
+        try
+        {
+            string source = null;
+            foreach (var f in Directory.GetFiles(".", "*.png", SearchOption.TopDirectoryOnly))
+            {
+                if (string.Equals(Path.GetFileName(f), "icon.png", StringComparison.OrdinalIgnoreCase)) { source = f; break; }
+            }
+            if (source == null)
+            {
+                Debug.Log("ICON: no icon.png in the repo root, using Unity's default icon.");
+                return;
+            }
+
+            const string dir = "Assets/AppIcon";
+            const string dest = dir + "/icon.png";
+            Directory.CreateDirectory(dir);
+            File.Copy(source, dest, true);
+            AssetDatabase.ImportAsset(dest, ImportAssetOptions.ForceUpdate);
+
+            var imp = AssetImporter.GetAtPath(dest) as TextureImporter;
+            if (imp == null)
+            {
+                Debug.LogWarning("ICON: could not import " + dest + ", using Unity's default icon.");
+                return;
+            }
+            imp.textureType = TextureImporterType.Default;
+            imp.alphaIsTransparency = true;
+            imp.mipmapEnabled = false;
+            imp.npotScale = TextureImporterNPOTScale.None;
+            imp.isReadable = true;
+            imp.maxTextureSize = 2048;
+            imp.textureCompression = TextureImporterCompression.Uncompressed;
+            imp.SaveAndReimport();
+
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(dest);
+            if (tex == null)
+            {
+                Debug.LogWarning("ICON: could not load " + dest + ", using Unity's default icon.");
+                return;
+            }
+            if (tex.width != tex.height)
+                Debug.LogWarning("ICON: icon.png is " + tex.width + "x" + tex.height + ", it should be square or it will be stretched.");
+            if (tex.width < 192)
+                Debug.LogWarning("ICON: icon.png is only " + tex.width + "px wide, 512x512 or larger looks best.");
+
+            int[] sizes = PlayerSettings.GetIconSizes(NamedBuildTarget.Android, IconKind.Application);
+            var icons = new Texture2D[sizes.Length];
+            for (int i = 0; i < icons.Length; i++) icons[i] = tex;
+            PlayerSettings.SetIcons(NamedBuildTarget.Android, icons, IconKind.Application);
+            Debug.Log("ICON: applied " + source + " (" + tex.width + "x" + tex.height + ") to " + icons.Length + " Android icon sizes.");
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("ICON: failed (" + e.Message + "), using Unity's default icon.");
+        }
+    }
 
     // ------------------------------------------------------------------ player settings
     static void ConfigurePlayer()
