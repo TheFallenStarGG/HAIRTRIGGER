@@ -7,7 +7,8 @@ public static class GameTime
 {
     public static float Scale = 1f;
     public static float Now;
-    public static float RealDt { get { return Mathf.Min(Time.unscaledDeltaTime, 0.05f); } }
+    public static bool Paused;   // set by GameManager.Pause(): everything running on RealDt/Dt freezes
+    public static float RealDt { get { return Paused ? 0f : Mathf.Min(Time.unscaledDeltaTime, 0.05f); } }
     public static float Dt { get { return RealDt * Scale; } }
     public static float AudioPitch { get { return Mathf.Lerp(0.6f, 1f, Mathf.InverseLerp(0.04f, 1f, Scale)); } }
 }
@@ -109,8 +110,8 @@ public class Pickup : MonoBehaviour
     }
 }
 
-// Game flow: title -> playing -> dead -> retry from checkpoint -> results. Owns time scale, scoring, zones,
-// waves, pickups and the HUD feed.
+// Game flow: main menu -> playing (pausable) -> dead -> retry from checkpoint -> results. Owns time scale,
+// scoring, zones, waves, pickups and the HUD feed. Menus themselves live in MenuSystem.
 [DefaultExecutionOrder(-50)]
 public class GameManager : MonoBehaviour
 {
@@ -127,6 +128,7 @@ public class GameManager : MonoBehaviour
     public PlayerController Player;
     public WeaponController Weapon;
     public bool Active { get { return Mode == State.Playing; } }
+    public bool Paused { get { return GameTime.Paused; } }
 
     public int Kills, Headshots, Deaths, ShotsFired, ShotsHit, Score, Combo;
     public float LevelTime;
@@ -140,6 +142,8 @@ public class GameManager : MonoBehaviour
     float startYaw, cpYaw;
     float comboTimer, deadTimer, completeTimer, firePulse, deLook, startGrace;
     int deRunKills;
+    string resRank = "", resBody = "";
+    bool resShown;
     AudioSource[] sfx;
     int sfxIdx;
     System.Action respawnPickups;
@@ -205,18 +209,19 @@ public class GameManager : MonoBehaviour
         Mode = State.Title;
         TouchControls.InputBlocked = true;
         Player.Frozen = true;
-        TouchControls.I.ShowOverlay(GameName, LevelName,
-            "SLOW TIME  -  MARK THE KILLS  -  EXECUTE\n\nStand still and the world crawls. Move and it speeds up.\nFill the Dead Eye meter, mark targets, execute. Dead Eye headshots never miss and never survive.",
-            "TAP TO START", new Color(0.02f, 0.02f, 0.04f, 0.88f));
+        TouchControls.I.HideOverlay();
         TouchControls.I.SetObjective("");
+        MenuSystem.I.ShowMain();
     }
 
     void BeginGame()
     {
         Mode = State.Playing;
+        GameTime.Paused = false; Time.timeScale = 1f; AudioListener.pause = false;
         TouchControls.InputBlocked = false;
         Player.Frozen = false;
         TouchControls.I.HideOverlay();
+        MenuSystem.I.HideAll();
         Kills = Headshots = Deaths = ShotsFired = ShotsHit = Score = Combo = 0;
         LevelTime = 0f;
         TouchControls.I.Banner(LevelName, new Color(1f, 0.85f, 0.4f), 3f);
@@ -228,18 +233,43 @@ public class GameManager : MonoBehaviour
     {
         Mode = State.Complete;
         completeTimer = 2.0f;
+        resShown = false;
         TouchControls.InputBlocked = true;
         Player.Frozen = true;
         if (DeadEye.I != null) DeadEye.I.CancelAll();
         int acc = ShotsFired > 0 ? Mathf.RoundToInt(100f * ShotsHit / ShotsFired) : 0;
         int rankScore = Score - Deaths * 1500 - Mathf.Max(0, Mathf.RoundToInt(LevelTime - 480f)) * 5;
-        string rank = rankScore >= 12000 ? "S" : (rankScore >= 8500 ? "A" : (rankScore >= 5000 ? "B" : "C"));
+        resRank = rankScore >= 12000 ? "S" : (rankScore >= 8500 ? "A" : (rankScore >= 5000 ? "B" : "C"));
         int mins = Mathf.FloorToInt(LevelTime / 60f), secs = Mathf.FloorToInt(LevelTime % 60f);
-        string body = "TIME  " + mins + ":" + secs.ToString("00") + "      KILLS  " + Kills + "      HEADSHOTS  " + Headshots
-                    + "\nACCURACY  " + acc + "%      DEATHS  " + Deaths + "      SCORE  " + Score.ToString("N0")
-                    + "\n\nRANK  " + rank;
-        TouchControls.I.ShowOverlay("LEVEL COMPLETE", LevelName, body, "TAP TO PLAY AGAIN", new Color(0.02f, 0.05f, 0.02f, 0.85f));
+        resBody = "TIME  " + mins + ":" + secs.ToString("00") + "      KILLS  " + Kills + "      HEADSHOTS  " + Headshots
+                + "\nACCURACY  " + acc + "%      DEATHS  " + Deaths + "      SCORE  " + Score.ToString("N0");
     }
+
+    // ------------------------------------------------------------------ pause / menu flow (called by MenuSystem + TouchControls)
+    public void StartGame() { if (Mode == State.Title) BeginGame(); }
+
+    public void Pause()
+    {
+        if (Mode != State.Playing || GameTime.Paused) return;
+        GameTime.Paused = true;
+        Time.timeScale = 0f;
+        AudioListener.pause = true;
+        TouchControls.InputBlocked = true;
+        MenuSystem.I.ShowPause();
+    }
+
+    public void Resume()
+    {
+        if (!GameTime.Paused) return;
+        GameTime.Paused = false;
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+        TouchControls.InputBlocked = false;
+        MenuSystem.I.HideAll();
+    }
+
+    public void RestartLevel() { ResetWorld(); BeginGame(); }
+    public void QuitToMenu() { ResetWorld(); ShowTitle(); }
 
     // ------------------------------------------------------------------ zones
     void PrepareZone(LevelZone z)
@@ -327,6 +357,9 @@ public class GameManager : MonoBehaviour
     // ------------------------------------------------------------------ per frame
     void Update()
     {
+        // Android back button / Escape: back out of a menu, or pause during play
+        if (Input.GetKeyDown(KeyCode.Escape) && !MenuSystem.I.Back() && Mode == State.Playing) Pause();
+
         float rdt = GameTime.RealDt;
         UpdateTimeScale(rdt);
         GameTime.Now += GameTime.Dt;
@@ -334,8 +367,7 @@ public class GameManager : MonoBehaviour
         switch (Mode)
         {
             case State.Title:
-                if (TouchControls.TapThisFrame) BeginGame();
-                break;
+                break;                                  // the main menu drives this now (MenuSystem -> StartGame)
             case State.Playing:
                 UpdatePlaying(rdt);
                 break;
@@ -345,7 +377,7 @@ public class GameManager : MonoBehaviour
                 break;
             case State.Complete:
                 completeTimer -= rdt;
-                if (completeTimer <= 0f && TouchControls.TapThisFrame) RestartLevel();
+                if (completeTimer <= 0f && !resShown) { resShown = true; MenuSystem.I.ShowResults(resRank, resBody); }
                 break;
         }
         FeedHud(rdt);
@@ -444,7 +476,8 @@ public class GameManager : MonoBehaviour
         Player.Teleport(cpPos, cpYaw);
     }
 
-    void RestartLevel()
+    // puts the whole level back to its starting state (used by restart + quit to menu)
+    void ResetWorld()
     {
         EnemyBullet.ClearAll();
         foreach (var p in FindObjectsOfType<Pickup>()) Destroy(p.gameObject);
@@ -457,13 +490,14 @@ public class GameManager : MonoBehaviour
         }
         zoneIdx = -1;
         extractOpen = false;
+        resShown = false;
+        GameTime.Paused = false; Time.timeScale = 1f; AudioListener.pause = false;
         if (beacon != null) beacon.SetActive(false);
         cpPos = startPos; cpYaw = startYaw;
         if (respawnPickups != null) respawnPickups();
         Player.Teleport(startPos, startYaw);
         Weapon.ResetAll();
         if (DeadEye.I != null) DeadEye.I.ResetMeter();
-        BeginGame();
     }
 
     // ------------------------------------------------------------------ gameplay events
