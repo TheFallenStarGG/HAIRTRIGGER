@@ -40,6 +40,14 @@ public static class GameMaterials
         return m;
     }
 
+    public static Material UnlitTex(Texture tex, float tilingX, float tilingY)
+    {
+        var m = Unlit(Color.white);
+        m.SetTexture("_BaseMap", tex);
+        m.SetTextureScale("_BaseMap", new Vector2(tilingX, tilingY));
+        return m;
+    }
+
     public static Material Particle(Color c)
     {
         if (_particle == null) _particle = LoadBase("BaseParticle", "Universal Render Pipeline/Particles/Unlit");
