@@ -76,13 +76,14 @@ public static class BuildScript
         MakeMaterial("Assets/Resources/BaseUnlit.mat", "Universal Render Pipeline/Unlit");
         MakeMaterial("Assets/Resources/BaseParticle.mat", "Universal Render Pipeline/Particles/Unlit");
 
+        // dusk sky for Level 1
         var sky = MakeMaterial("Assets/Resources/Sky.mat", "Skybox/Procedural");
-        sky.SetFloat("_SunSize", 0.045f);
-        sky.SetFloat("_SunSizeConvergence", 5f);
-        sky.SetFloat("_AtmosphereThickness", 1.0f);
-        sky.SetFloat("_Exposure", 1.25f);
-        sky.SetColor("_SkyTint", new Color(0.5f, 0.55f, 0.65f));
-        sky.SetColor("_GroundColor", new Color(0.45f, 0.45f, 0.42f));
+        sky.SetFloat("_SunSize", 0.06f);
+        sky.SetFloat("_SunSizeConvergence", 4f);
+        sky.SetFloat("_AtmosphereThickness", 1.6f);
+        sky.SetFloat("_Exposure", 1.1f);
+        sky.SetColor("_SkyTint", new Color(0.62f, 0.42f, 0.52f));
+        sky.SetColor("_GroundColor", new Color(0.28f, 0.22f, 0.24f));
         EditorUtility.SetDirty(sky);
 
         CreateUrpAsset();
@@ -147,13 +148,15 @@ public static class BuildScript
 
         // tuned for phones; set through SerializedObject so a renamed field only skips that line
         var so = new SerializedObject(rp);
-        SetFloat(so, "m_ShadowDistance", 45f);
+        SetFloat(so, "m_ShadowDistance", 55f);
         SetInt(so, "m_ShadowCascadeCount", 2);
         SetInt(so, "m_MSAA", 4);
         SetBool(so, "m_SupportsHDR", true);
         SetFloat(so, "m_RenderScale", 1f);
         SetInt(so, "m_MainLightShadowmapResolution", 2048);
         SetBool(so, "m_SoftShadowsSupported", true);
+        SetInt(so, "m_AdditionalLightsRenderingMode", 1);        // per-pixel extra lights (garage lights, muzzle flash)
+        SetInt(so, "m_AdditionalLightsPerObjectLimit", 4);
         so.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(rp);
         AssetDatabase.SaveAssets();
@@ -183,9 +186,9 @@ public static class BuildScript
     static void ConfigurePlayer()
     {
         PlayerSettings.companyName = "FPSStart";
-        PlayerSettings.productName = "Mobile FPS";
+        PlayerSettings.productName = "HAIRTRIGGER";
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.fpsstart.game");
-        PlayerSettings.bundleVersion = "0.1.0";
+        PlayerSettings.bundleVersion = "0.2.0";
 
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
