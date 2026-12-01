@@ -1,0 +1,499 @@
+name: 4 - Strip comments
+
+# Manual only: Actions tab -> "4 - Strip comments" -> Run workflow.
+# Removes comments from every C# file (and optionally full-line # comments from config files), proves with
+# Microsoft's C# parser that the code is token-for-token identical, then pushes the result to a NEW branch
+# called "no-comments". Nothing touches main until you merge that branch.
+on:
+  workflow_dispatch:
+    inputs:
+      include_config_files:
+        description: "Also remove full-line # comments from .yml, .sh and tools/*.txt files"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  strip:
+    name: Strip comments
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Keep a copy of the original C# files
+        run: |
+          git ls-files '*.cs' | while IFS= read -r f; do
+            mkdir -p "/tmp/orig/$(dirname "$f")"
+            cp "$f" "/tmp/orig/$f"
+          done
+          echo "Saved $(find /tmp/orig -name '*.cs' | wc -l) original C# files"
+
+      - name: Write the comment stripper
+        run: |
+          cat > /tmp/strip_comments.py <<'PY'
+          #!/usr/bin/env python3
+          import os
+          import re
+          import subprocess
+          import sys
+
+
+          class Unsupported(Exception):
+              pass
+
+
+          class CsStripper:
+              """Removes // /* */ and /// comments from C# source without touching strings, chars or directives."""
+
+              def __init__(self, src):
+                  self.s = src
+                  self.n = len(src)
+                  self.i = 0
+                  self.out = []
+                  self.line_start = 0
+                  self.dirty = False
+                  self.removed = 0
+
+              def emit(self, text):
+                  self.out.append(text)
+
+              def last_char(self):
+                  for piece in reversed(self.out):
+                      if piece:
+                          return piece[-1]
+                  return ''
+
+              def at_line_start(self):
+                  return ''.join(self.out[self.line_start:]).strip(' \t\ufeff') == ''
+
+              def finish_line(self, nl):
+                  if self.dirty:
+                      body = ''.join(self.out[self.line_start:])
+                      stripped = body.rstrip(' \t')
+                      del self.out[self.line_start:]
+                      if stripped.strip(' \t\r\ufeff') == '':
+                          if '\ufeff' in body:
+                              self.out.append('\ufeff')
+                      else:
+                          self.out.append(stripped + nl)
+                  else:
+                      self.out.append(nl)
+                  self.line_start = len(self.out)
+                  self.dirty = False
+
+              def run(self):
+                  s, n = self.s, self.n
+                  while self.i < n:
+                      i = self.i
+                      c = s[i]
+                      if c == '\n':
+                          self.finish_line('\n')
+                          self.i += 1
+                          continue
+                      if c == '\r' and s.startswith('\r\n', i):
+                          self.finish_line('\r\n')
+                          self.i += 2
+                          continue
+                      if c == '/' and s.startswith('//', i):
+                          j = s.find('\n', i)
+                          if j == -1:
+                              j = n
+                          end = j
+                          if end > i and s[end - 1] == '\r':
+                              end -= 1
+                          self.i = end
+                          self.dirty = True
+                          self.removed += 1
+                          continue
+                      if c == '/' and s.startswith('/*', i):
+                          j = s.find('*/', i + 2)
+                          if j == -1:
+                              raise Unsupported('unterminated block comment')
+                          text = s[i:j + 2]
+                          self.i = j + 2
+                          self.removed += 1
+                          self.dirty = True
+                          if '\n' in text:
+                              self.finish_line('\r\n' if '\r\n' in text else '\n')
+                              self.dirty = True
+                          else:
+                              prev = self.last_char()
+                              nxt = s[self.i] if self.i < n else ''
+                              if not (prev == '' or prev in ' \t\r\n' or nxt == '' or nxt in ' \t\r\n'):
+                                  self.emit(' ')
+                          continue
+                      if c in '"$@':
+                          end = self.string_end(i)
+                          if end is not None:
+                              self.emit(s[i:end])
+                              self.i = end
+                              continue
+                      elif c == "'":
+                          end = self.skip_char(i)
+                          self.emit(s[i:end])
+                          self.i = end
+                          continue
+                      elif c == '#' and self.at_line_start():
+                          j = s.find('\n', i)
+                          if j == -1:
+                              j = n
+                          end = j
+                          if end > i and s[end - 1] == '\r':
+                              end -= 1
+                          line = s[i:end]
+                          m = re.match(r'#[ \t]*(\w+)', line)
+                          kw = m.group(1) if m else ''
+                          if kw in ('region', 'endregion', 'error', 'warning'):
+                              keep = line
+                          else:
+                              keep = self.strip_directive_comment(line)
+                          self.emit(keep)
+                          self.i = end
+                          continue
+                      self.emit(c)
+                      self.i += 1
+                  self.finish_line('')
+                  return ''.join(self.out)
+
+              def strip_directive_comment(self, line):
+                  in_str = False
+                  for k, ch in enumerate(line):
+                      if in_str:
+                          if ch == '"':
+                              in_str = False
+                      elif ch == '"':
+                          in_str = True
+                      elif line.startswith('//', k):
+                          self.removed += 1
+                          self.dirty = True
+                          return line[:k].rstrip(' \t')
+                      elif line.startswith('/*', k):
+                          raise Unsupported('block comment inside a preprocessor directive')
+                  return line
+
+              def string_end(self, i):
+                  s = self.s
+                  if s.startswith('$@"', i) or s.startswith('@$"', i):
+                      return self.skip_interp(i + 3, True)
+                  if s.startswith('$"', i):
+                      if s.startswith('$"""', i):
+                          raise Unsupported('raw string literal')
+                      return self.skip_interp(i + 2, False)
+                  if s.startswith('@"', i):
+                      return self.skip_verbatim(i + 2)
+                  if s[i] == '"':
+                      if s.startswith('"""', i):
+                          raise Unsupported('raw string literal')
+                      return self.skip_regular(i + 1)
+                  return None
+
+              def skip_regular(self, i):
+                  s, n = self.s, self.n
+                  while i < n:
+                      ch = s[i]
+                      if ch == '\\':
+                          i += 2
+                          continue
+                      if ch == '"':
+                          return i + 1
+                      if ch == '\n' or ch == '\r':
+                          raise Unsupported('line break inside a string')
+                      i += 1
+                  raise Unsupported('unterminated string')
+
+              def skip_verbatim(self, i):
+                  s, n = self.s, self.n
+                  while i < n:
+                      if s[i] == '"':
+                          if s.startswith('""', i):
+                              i += 2
+                              continue
+                          return i + 1
+                      i += 1
+                  raise Unsupported('unterminated verbatim string')
+
+              def skip_interp(self, i, verbatim):
+                  s, n = self.s, self.n
+                  while i < n:
+                      ch = s[i]
+                      if verbatim:
+                          if ch == '"':
+                              if s.startswith('""', i):
+                                  i += 2
+                                  continue
+                              return i + 1
+                      else:
+                          if ch == '\\':
+                              i += 2
+                              continue
+                          if ch == '"':
+                              return i + 1
+                          if ch == '\n' or ch == '\r':
+                              raise Unsupported('line break inside an interpolated string')
+                      if ch == '{':
+                          if s.startswith('{{', i):
+                              i += 2
+                              continue
+                          i = self.skip_hole(i + 1)
+                          continue
+                      if ch == '}':
+                          if s.startswith('}}', i):
+                              i += 2
+                              continue
+                          raise Unsupported('stray } in interpolated string')
+                      i += 1
+                  raise Unsupported('unterminated interpolated string')
+
+              def skip_hole(self, i):
+                  s, n = self.s, self.n
+                  depth = 0
+                  while i < n:
+                      ch = s[i]
+                      if ch in '"$@':
+                          end = self.string_end(i)
+                          if end is not None:
+                              i = end
+                              continue
+                      elif ch == "'":
+                          i = self.skip_char(i)
+                          continue
+                      elif ch == '{':
+                          depth += 1
+                      elif ch == '}':
+                          if depth == 0:
+                              return i + 1
+                          depth -= 1
+                      elif ch == '/' and (s.startswith('//', i) or s.startswith('/*', i)):
+                          raise Unsupported('comment inside an interpolation hole')
+                      elif ch == '\n':
+                          raise Unsupported('line break inside an interpolation hole')
+                      i += 1
+                  raise Unsupported('unterminated interpolation hole')
+
+              def skip_char(self, i):
+                  s, n = self.s, self.n
+                  j = i + 1
+                  if j >= n:
+                      raise Unsupported('bad char literal')
+                  if s[j] == '\\':
+                      j += 2
+                      while j < n and s[j] != "'" and s[j] != '\n':
+                          j += 1
+                  else:
+                      j += 1
+                  if j < n and s[j] == "'":
+                      return j + 1
+                  raise Unsupported('bad char literal')
+
+
+          def strip_cs(src):
+              first = CsStripper(src)
+              out = first.run()
+              again = CsStripper(out).run()
+              if again != out:
+                  raise Unsupported('stripping was not stable (second pass changed the result)')
+              return out, first.removed
+
+
+          def strip_hash_lines(text, kind):
+              """Remove whole-line # comments. Never touches block scalars or heredocs; keeps the shebang."""
+              lines = text.split('\n')
+              keep = []
+              removed = 0
+              in_block = False
+              block_col = 0
+              heredoc = None
+              for idx, ln in enumerate(lines):
+                  stripped = ln.strip()
+                  if idx == 0 and ln.startswith('#!'):
+                      keep.append(ln)
+                      continue
+                  if heredoc is not None:
+                      keep.append(ln)
+                      if stripped == heredoc:
+                          heredoc = None
+                      continue
+                  if in_block:
+                      if stripped == '':
+                          keep.append(ln)
+                          continue
+                      indent = len(ln) - len(ln.lstrip(' '))
+                      if indent > block_col:
+                          keep.append(ln)
+                          continue
+                      in_block = False
+                  if stripped.startswith('#'):
+                      removed += 1
+                      continue
+                  keep.append(ln)
+                  if kind == 'yaml':
+                      m = re.match(r'^(\s*)(- +)?[^#\s][^#]*?:\s+[|>][-+0-9]*\s*$', ln.rstrip('\r'))
+                      if m:
+                          in_block = True
+                          block_col = len(m.group(1)) + len(m.group(2) or '')
+                  elif kind == 'sh':
+                      h = re.search(r'<<-?\s*[\'"]?(\w+)[\'"]?', ln)
+                      if h:
+                          heredoc = h.group(1)
+              return '\n'.join(keep), removed
+
+
+          def kind_for(path, include_config):
+              if path.endswith('.cs'):
+                  return 'cs'
+              if not include_config:
+                  return None
+              if path.endswith('.yml') or path.endswith('.yaml'):
+                  return 'yaml'
+              if path.endswith('.sh'):
+                  return 'sh'
+              if path.startswith('tools/') and path.endswith('.txt'):
+                  return 'txt'
+              return None
+
+
+          def main():
+              include_config = len(sys.argv) > 1 and sys.argv[1].lower() == 'true'
+              skip_self = '.github/workflows/strip-comments.yml'
+              listed = subprocess.run(['git', 'ls-files', '-z'], check=True, capture_output=True).stdout
+              paths = [p for p in listed.decode('utf-8').split('\0') if p]
+              rows, skipped = [], []
+              total_removed = 0
+              for path in paths:
+                  if path == skip_self:
+                      continue
+                  kind = kind_for(path, include_config)
+                  if kind is None:
+                      continue
+                  with open(path, 'rb') as f:
+                      raw = f.read()
+                  try:
+                      text = raw.decode('utf-8')
+                  except UnicodeDecodeError:
+                      skipped.append((path, 'not valid UTF-8'))
+                      continue
+                  try:
+                      if kind == 'cs':
+                          new_text, removed = strip_cs(text)
+                      else:
+                          new_text, removed = strip_hash_lines(text, kind)
+                  except Unsupported as e:
+                      skipped.append((path, str(e)))
+                      continue
+                  if new_text != text:
+                      with open(path, 'wb') as f:
+                          f.write(new_text.encode('utf-8'))
+                      rows.append((path, removed, len(raw), len(new_text.encode('utf-8'))))
+                      total_removed += removed
+              lines = ['Removed %d comments from %d files.' % (total_removed, len(rows)), '']
+              for path, removed, before, after in rows:
+                  lines.append('- %s: %d comments, %d -> %d bytes' % (path, removed, before, after))
+              if skipped:
+                  lines += ['', 'Left untouched because they could not be processed safely:']
+                  for path, why in skipped:
+                      lines.append('- %s (%s)' % (path, why))
+              report = '\n'.join(lines)
+              print(report)
+              with open('/tmp/strip_summary.md', 'w') as f:
+                  f.write(report + '\n')
+
+
+          if __name__ == '__main__':
+              main()
+          PY
+
+      - name: Remove comments
+        run: python3 /tmp/strip_comments.py "${{ inputs.include_config_files }}"
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Prove the C# code is unchanged (Roslyn token comparison)
+        run: |
+          set -o pipefail
+          mkdir /tmp/verify
+          cd /tmp/verify
+          dotnet new console > /dev/null
+          dotnet add package Microsoft.CodeAnalysis.CSharp --version 4.8.0 > /dev/null
+          cat > Program.cs <<'CS'
+          using System;
+          using System.Collections.Generic;
+          using System.IO;
+          using System.Linq;
+          using Microsoft.CodeAnalysis;
+          using Microsoft.CodeAnalysis.CSharp;
+
+          public static class Verify
+          {
+              static List<string> Tokens(string path, out int errors)
+              {
+                  var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(path));
+                  errors = tree.GetDiagnostics().Count(d => d.Severity == DiagnosticSeverity.Error);
+                  return tree.GetRoot().DescendantTokens().Select(t => t.RawKind + ":" + t.Text).ToList();
+              }
+
+              public static int Main(string[] args)
+              {
+                  string before = args[0];
+                  string after = args[1];
+                  int files = 0;
+                  int bad = 0;
+                  foreach (string oldPath in Directory.GetFiles(before, "*.cs", SearchOption.AllDirectories))
+                  {
+                      string rel = Path.GetRelativePath(before, oldPath);
+                      string newPath = Path.Combine(after, rel);
+                      if (!File.Exists(newPath))
+                      {
+                          Console.WriteLine("MISSING " + rel);
+                          bad++;
+                          continue;
+                      }
+                      int errorsBefore;
+                      int errorsAfter;
+                      List<string> a = Tokens(oldPath, out errorsBefore);
+                      List<string> b = Tokens(newPath, out errorsAfter);
+                      files++;
+                      int diffAt = -1;
+                      int shared = Math.Min(a.Count, b.Count);
+                      for (int i = 0; i < shared; i++)
+                      {
+                          if (a[i] != b[i]) { diffAt = i; break; }
+                      }
+                      if (diffAt == -1 && a.Count != b.Count) diffAt = shared;
+                      if (diffAt != -1 || errorsAfter > errorsBefore)
+                      {
+                          Console.WriteLine("MISMATCH " + rel + " (token " + diffAt + ", syntax errors " + errorsBefore + " -> " + errorsAfter + ")");
+                          bad++;
+                      }
+                  }
+                  Console.WriteLine("Compared " + files + " C# files token by token, " + bad + " problems.");
+                  return bad == 0 ? 0 : 1;
+              }
+          }
+          CS
+          dotnet run -c Release -- /tmp/orig "$GITHUB_WORKSPACE" | tee /tmp/verify_result.txt
+
+      - name: Push to the no-comments branch
+        run: |
+          cat /tmp/strip_summary.md >> "$GITHUB_STEP_SUMMARY"
+          printf '\n%s\n' "$(tail -n 1 /tmp/verify_result.txt)" >> "$GITHUB_STEP_SUMMARY"
+          if git diff --quiet; then
+            echo "Nothing to change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B no-comments
+          git add -A
+          git commit -m "Remove comments"
+          git push --force origin no-comments
+          printf '\nReview and merge: https://github.com/%s/compare/%s...no-comments\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
