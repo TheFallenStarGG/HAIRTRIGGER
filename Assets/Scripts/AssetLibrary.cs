@@ -544,7 +544,7 @@ public static class AssetLibrary
 
     // Builds a character model under 'parent' with a locomotion animator (idle / move / aim / hit / death).
     // 'hand' is the right-hand bone when one can be found (null otherwise). Returns false when no character
-    // model was downloaded.
+    // model was downloaded. The pivot is always named "Character" (Enemy looks it up to build the CharacterRig).
     public static bool TryCharacter(Transform parent, int index, float height, out CharacterAnim anim, out Transform hand)
     {
         anim = null;
@@ -582,7 +582,8 @@ public static class AssetLibrary
             if (idle != null)
             {
                 var move = ClipFor(p, "jog_fwd_loop", "jog_fwd", "jog", "sprint_loop", "run", "walk_loop", "walk");
-                var aim = ClipFor(p, "pistol_aim_neutral", "pistol_idle_loop", "pistol_idle", "pistol_aim", "rifle_aim", "aim");
+                // rifle-style clips first if a pack has them; otherwise the pistol aim pose (CharacterRig puts both hands on the gun anyway)
+                var aim = ClipFor(p, "rifle_aim_neutral", "rifle_aim", "rifle_idle", "pistol_aim_neutral", "pistol_idle_loop", "pistol_idle", "pistol_aim", "aim");
                 var hit = ClipFor(p, "hit_chest", "hit_head", "hit_");
                 var deaths = ClipsMatching("death");
                 AnimationClip death = null;
