@@ -4,11 +4,12 @@
 # is skipped with a warning and the game keeps its built-in primitive version of that part.
 #
 # The pack NAMES below are what the game code looks for, so don't rename them:
-#   guns             -> first-person gun model
-#   anim-lib-1/2     -> enemy character model + idle / death animations
+#   guns             -> first-person gun model + the weapons enemies carry
+#   anim-lib-1/2     -> enemy character model + idle / run / aim / hit / death animations
 #   city-roads       -> road tiles for the ground
-#   city-commercial  -> buildings around the arena
-#   city-suburban    -> buildings around the arena
+#   city-commercial  -> buildings around the level
+#   city-suburban    -> buildings around the level
+#   city-cars        -> parked cars used as cover in the plaza and the garage
 #
 # All of these are CC0 (public domain): no credits required.
 
@@ -18,3 +19,4 @@ anim-lib-2|https://opengameart.org/sites/default/files/universal_animation_libra
 city-roads|https://opengameart.org/sites/default/files/kenney_city-kit-roads.zip|https://opengameart.org/sites/default/files/kenney_citykitroads_1.1.zip
 city-commercial|https://opengameart.org/sites/default/files/kenney_city-kit-commercial_2.1.zip
 city-suburban|https://opengameart.org/sites/default/files/kenney_city-kit-suburban_2.0.zip
+city-cars|https://opengameart.org/sites/default/files/kenney_car-kit_3.1.zip|https://opengameart.org/sites/default/files/kenney_car-kit_3.0.zip|https://opengameart.org/sites/default/files/kenney_car-kit.zip
