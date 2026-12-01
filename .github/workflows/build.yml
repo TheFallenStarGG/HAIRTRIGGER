@@ -1,9 +1,18 @@
 name: 2 - Build Android APK
 
+# Manual only: Actions tab -> "2 - Build Android APK" -> Run workflow.
+# Reads the version from version.txt (e.g. 0.1.0), builds, publishes HAIRTRIGGERv<version>.apk as a GitHub
+# release tagged v<version>, then bumps version.txt (0.1.0 -> 0.1.1) and commits it. The bump only happens
+# after the release is published, so failed builds never change the version.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hairtrigger-build
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -26,6 +35,22 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Read version
+        id: ver
+        run: |
+          if [ -f version.txt ]; then
+            VER=$(tr -d '[:space:]' < version.txt)
+          else
+            VER="0.1.0"
+          fi
+          VER="${VER#v}"
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::version.txt must look like 0.1.0 (found: '$VER')"
+            exit 1
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building version $VER"
 
       - name: Download optional assets (tools/asset_sources.txt)
         run: bash tools/fetch_assets.sh
@@ -50,16 +75,36 @@ jobs:
           versioning: None
           allowDirtyBuild: true
 
-      - name: Verify an APK was produced
+      - name: Verify an APK was produced and name it
+        id: apk
         run: |
-          if ! find build -name "*.apk" | grep -q .; then
+          APK=$(find build -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
             echo "::error::No APK was produced. Open the 'Build Android APK' step and search for 'error CS' or 'Build Finished'."
             exit 1
           fi
+          NAME="HAIRTRIGGERv${{ steps.ver.outputs.version }}.apk"
+          mkdir -p release
+          cp "$APK" "release/$NAME"
+          echo "path=release/$NAME" >> "$GITHUB_OUTPUT"
+          echo "Named APK: $NAME"
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
         with:
-          name: game-apk
-          path: build
-          if-no-files-found: error
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: HAIRTRIGGER v${{ steps.ver.outputs.version }}
+          files: ${{ steps.apk.outputs.path }}
+          fail_on_unmatched_files: true
+
+      - name: Bump version for the next build
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VER"
+          NEW="$MAJOR.$MINOR.$((PATCH + 1))"
+          echo "$NEW" > version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.txt
+          git commit -m "Bump version to $NEW [skip ci]"
+          git push
