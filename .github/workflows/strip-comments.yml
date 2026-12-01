@@ -4,6 +4,7 @@ name: 4 - Strip comments
 # Removes comments from every C# file (and optionally full-line # comments from config files), proves with
 # Microsoft's C# parser that the code is token-for-token identical, then pushes the result to a NEW branch
 # called "no-comments". Nothing touches main until you merge that branch.
+# Files under .github/workflows/ are never touched (GitHub blocks the built-in token from changing them).
 on:
   workflow_dispatch:
     inputs:
@@ -361,13 +362,12 @@ jobs:
 
           def main():
               include_config = len(sys.argv) > 1 and sys.argv[1].lower() == 'true'
-              skip_self = '.github/workflows/strip-comments.yml'
               listed = subprocess.run(['git', 'ls-files', '-z'], check=True, capture_output=True).stdout
               paths = [p for p in listed.decode('utf-8').split('\0') if p]
               rows, skipped = [], []
               total_removed = 0
               for path in paths:
-                  if path == skip_self:
+                  if path.startswith('.github/workflows/'):
                       continue
                   kind = kind_for(path, include_config)
                   if kind is None:
