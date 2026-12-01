@@ -6,6 +6,9 @@ using UnityEngine.Rendering.Universal;
 public static class Bootstrap
 {
     static bool built;
+    static ColorAdjustments adj;
+    static Vignette vig;
+    static Bloom bloom;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Init()
@@ -38,7 +41,7 @@ public static class Bootstrap
         camGo.tag = "MainCamera";
         camGo.transform.SetParent(camRoot, false);
         var cam = camGo.AddComponent<Camera>();
-        cam.fieldOfView = 72f; cam.nearClipPlane = 0.03f; cam.farClipPlane = 140f;
+        cam.fieldOfView = 72f; cam.nearClipPlane = 0.03f; cam.farClipPlane = 280f;
         cam.clearFlags = CameraClearFlags.Skybox;
         camGo.AddComponent<AudioListener>();
         var camData = camGo.GetComponent<UniversalAdditionalCameraData>();
@@ -52,31 +55,39 @@ public static class Bootstrap
 
         var wGo = new GameObject("Weapon");
         wGo.transform.SetParent(camGo.transform, false);
-        wGo.AddComponent<WeaponController>().Init(player, cam);
+        var weapon = wGo.AddComponent<WeaponController>();
+        weapon.Init(player, cam);
+
+        var de = new GameObject("DeadEye").AddComponent<DeadEye>();
+        de.Init(player, weapon);
+
+        GameManager.Create(player, weapon, LevelBuilder.Zones, LevelBuilder.SpawnPos, LevelBuilder.SpawnYaw,
+            LevelBuilder.ExtractBounds, LevelBuilder.Beacon, LevelBuilder.SpawnPickups);
     }
 
+    // golden-hour dusk: low warm sun, long shadows, orange haze
     static void SetupLighting()
     {
         var sunGo = new GameObject("Sun");
         var sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional;
-        sun.color = new Color(1f, 0.95f, 0.84f);
-        sun.intensity = 1.35f;
+        sun.color = new Color(1f, 0.72f, 0.48f);
+        sun.intensity = 1.55f;
         sun.shadows = LightShadows.Soft;
-        sun.shadowStrength = 0.85f;
-        sunGo.transform.rotation = Quaternion.Euler(48f, -32f, 0f);
+        sun.shadowStrength = 0.9f;
+        sunGo.transform.rotation = Quaternion.Euler(22f, -38f, 0f);
         RenderSettings.sun = sun;
 
         var sky = Resources.Load<Material>("Sky");
         if (sky != null) RenderSettings.skybox = sky;
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(0.55f, 0.68f, 0.88f);
-        RenderSettings.ambientEquatorColor = new Color(0.50f, 0.50f, 0.48f);
-        RenderSettings.ambientGroundColor = new Color(0.22f, 0.20f, 0.18f);
+        RenderSettings.ambientSkyColor = new Color(0.42f, 0.50f, 0.74f);
+        RenderSettings.ambientEquatorColor = new Color(0.52f, 0.42f, 0.40f);
+        RenderSettings.ambientGroundColor = new Color(0.17f, 0.15f, 0.15f);
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogDensity = 0.007f;
-        RenderSettings.fogColor = new Color(0.72f, 0.80f, 0.90f);
+        RenderSettings.fogDensity = 0.0085f;
+        RenderSettings.fogColor = new Color(0.78f, 0.60f, 0.52f);
     }
 
     static void SetupPostFx()
@@ -86,23 +97,36 @@ public static class Bootstrap
         vol.isGlobal = true;
         var profile = ScriptableObject.CreateInstance<VolumeProfile>();
 
-        var bloom = profile.Add<Bloom>(true);
+        bloom = profile.Add<Bloom>(true);
         bloom.threshold.Override(1.0f);
-        bloom.intensity.Override(0.5f);
-        bloom.scatter.Override(0.65f);
+        bloom.intensity.Override(0.6f);
+        bloom.scatter.Override(0.7f);
 
         var tone = profile.Add<Tonemapping>(true);
         tone.mode.Override(TonemappingMode.ACES);
 
-        var adj = profile.Add<ColorAdjustments>(true);
+        adj = profile.Add<ColorAdjustments>(true);
         adj.postExposure.Override(0.1f);
-        adj.contrast.Override(14f);
-        adj.saturation.Override(12f);
+        adj.contrast.Override(16f);
+        adj.saturation.Override(18f);
+        adj.colorFilter.Override(Color.white);
 
-        var vig = profile.Add<Vignette>(true);
-        vig.intensity.Override(0.26f);
+        vig = profile.Add<Vignette>(true);
+        vig.intensity.Override(0.28f);
         vig.smoothness.Override(0.5f);
 
         vol.sharedProfile = profile;
+    }
+
+    // Dead Eye drains the colour towards sepia; idling in slowed time cools it towards blue.
+    public static void ApplyLook(float deadEye, float slow)
+    {
+        if (adj == null) return;
+        adj.saturation.value = Mathf.Lerp(18f, -72f, deadEye) - slow * 22f;
+        Color c = Color.Lerp(Color.white, new Color(1f, 0.82f, 0.58f), deadEye);
+        c = Color.Lerp(c, new Color(0.82f, 0.92f, 1f), slow * 0.7f);
+        adj.colorFilter.value = c;
+        vig.intensity.value = Mathf.Lerp(0.28f, 0.5f, Mathf.Max(deadEye, slow * 0.6f));
+        bloom.intensity.value = Mathf.Lerp(0.6f, 1.0f, deadEye);
     }
 }
