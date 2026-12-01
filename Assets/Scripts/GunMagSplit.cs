@@ -1,16 +1,14 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Anchor points (all in the gun's local space) found by analysing the gun mesh,
-// plus the magazine cut out of it as separate meshes.
 public class GunParts
 {
     public readonly List<Mesh> MagMeshes = new List<Mesh>();
     public readonly List<Material[]> MagMats = new List<Material[]>();
     public bool HasMag;
     public Vector3 MagCenter = new Vector3(0f, -0.11f, 0.30f);
-    public Vector3 MagAxis = new Vector3(0f, -0.97f, 0.22f);     // direction the mag slides out
-    public Vector3 MagHalf = new Vector3(0.018f, 0.030f, 0f);    // x = half width, y = half depth (front to back)
+    public Vector3 MagAxis = new Vector3(0f, -0.97f, 0.22f);
+    public Vector3 MagHalf = new Vector3(0.018f, 0.030f, 0f);
 
     public Vector3 GripAnchor = new Vector3(0f, -0.10f, 0.06f);
     public Vector3 ForeAnchor = new Vector3(0f, -0.05f, 0.44f);
@@ -18,32 +16,28 @@ public class GunParts
     public Vector3 SightRear = new Vector3(0f, 0.045f, 0.31f);
     public Vector3 SightFront = new Vector3(0f, 0.045f, 0.69f);
 
-    // ---- hand placement data (what the hand wraps around)
-    public Vector3 GripPoint = new Vector3(0f, -0.07f, 0.05f);   // where the right palm/fingers sit on the pistol grip
-    public Vector3 GripAxis = new Vector3(0f, -0.92f, -0.38f);   // top-to-bottom direction of the grip
-    public Vector3 GripHalf = new Vector3(0.018f, 0.026f, 0f);   // x = half width, y = half depth (front to back)
+    public Vector3 GripPoint = new Vector3(0f, -0.07f, 0.05f);
+    public Vector3 GripAxis = new Vector3(0f, -0.92f, -0.38f);
+    public Vector3 GripHalf = new Vector3(0.018f, 0.026f, 0f);
     public Vector3 TriggerPoint = new Vector3(0f, -0.02f, 0.10f);
-    public Vector3 ForeCenter = new Vector3(0f, -0.03f, 0.44f);  // centre of the handguard section the left hand holds
-    public Vector3 ForeHalf = new Vector3(0.026f, 0.026f, 0f);   // x = half width, y = half height
+    public Vector3 ForeCenter = new Vector3(0f, -0.03f, 0.44f);
+    public Vector3 ForeHalf = new Vector3(0.026f, 0.026f, 0f);
     public Vector3 EjectPoint = new Vector3(0.04f, 0.012f, 0.26f);
 }
 
 public static class GunMagSplit
 {
-    // Fallback region (fractions of the gun's length / height) used only when the magazine cannot be found as
-    // its own piece of the mesh. If a gun needs it and the cut looks wrong, these are the numbers to tune.
-    public static float MagFrom = 0.43f;   // rear edge, 0 = stock end, 1 = muzzle
-    public static float MagTo = 0.72f;     // front edge (the mag curves forward)
-    public static float MagTopH = 0.36f;   // only below this fraction of the gun's height
+    public static float MagFrom = 0.43f;
+    public static float MagTo = 0.72f;
+    public static float MagTopH = 0.36f;
 
-    // short description of what the splitter did
     public static string Info = "mag: not split";
 
     class Item
     {
         public MeshRenderer R; public Mesh M; public Vector3[] V, N;
         public List<int>[] Body, Mag;
-        public int[] Root;   // connected-piece id for every vertex (vertices at the same position are welded)
+        public int[] Root;
     }
 
     class Piece
@@ -58,7 +52,6 @@ public static class GunMagSplit
         return a;
     }
 
-    // Labels every vertex with the id of the connected piece of mesh it belongs to.
     static void ComputePieces(Item it, float tol)
     {
         var weld = new Dictionary<Vector3Int, int>();
@@ -118,7 +111,6 @@ public static class GunMagSplit
 
         var parts = new GunParts();
 
-        // ---- anchors from vertex statistics
         Vector3 gripSum = Vector3.zero, foreSum = Vector3.zero, handleSum = Vector3.zero;
         int gripN = 0, foreN = 0, handleN = 0;
         float rearY = -1e9f, rearZ = 0f, frontY = -1e9f, frontZ = 0f, handleX = -1e9f;
@@ -143,7 +135,6 @@ public static class GunMagSplit
         if (frontY > -1e8f) parts.SightFront = new Vector3(0f, frontY, frontZ);
         parts.EjectPoint = parts.HandleAnchor + new Vector3(0.012f, 0.014f, 0f);
 
-        // ---- pistol grip box: gives the right hand something real to wrap around
         if (gripV.Count > 8)
         {
             Vector3 gMin = gripV[0], gMax = gripV[0];
@@ -172,7 +163,6 @@ public static class GunMagSplit
                 Mathf.Clamp((gMax.z - gMin.z) * 0.5f, 0.016f, 0.050f), 0f);
         }
 
-        // ---- handguard section for the left hand
         if (foreV.Count > 8)
         {
             Vector3 fMin = foreV[0], fMax = foreV[0];
@@ -188,9 +178,6 @@ public static class GunMagSplit
             parts.ForeCenter = parts.ForeAnchor;
         }
 
-        // ---- find the magazine as its own connected piece of the mesh:
-        // it is the piece that reaches the lowest part of the gun, is the tallest of those, and is short
-        // front-to-back (a whole-gun piece, e.g. a pistol's slide + grip, is rejected)
         int magItem = -1, magRoot = -1;
         int totalTris = 0;
         foreach (var it in items) for (int s = 0; s < it.M.subMeshCount; s++) totalTris += it.M.GetTriangles(s).Length / 3;
@@ -222,15 +209,14 @@ public static class GunMagSplit
             foreach (var kv in pieces)
             {
                 var p = kv.Value;
-                if (p.MinY > yLow) continue;                         // doesn't reach the bottom of the gun
+                if (p.MinY > yLow) continue;
                 if (p.Tris < 12 || p.Tris > totalTris / 2) continue;
-                if (p.MaxZ - p.MinZ > size.z * 0.45f) continue;      // too long to be a magazine
+                if (p.MaxZ - p.MinZ > size.z * 0.45f) continue;
                 float ext = p.MaxY - p.MinY;
                 if (ext > bestExt) { bestExt = ext; magItem = ii; magRoot = kv.Key; }
             }
         }
 
-        // ---- classify triangles
         int total = 0, magCount = 0;
         for (int ii = 0; ii < items.Count; ii++)
         {
@@ -258,9 +244,8 @@ public static class GunMagSplit
             }
         }
         Info = "mag: " + (magItem >= 0 ? "piece" : "region") + " " + magCount + "/" + total + " tris";
-        if (magCount < 12 || magCount > total / 2) { Info += " (rejected)"; return parts; }   // nothing sensible to cut: leave the model alone
+        if (magCount < 12 || magCount > total / 2) { Info += " (rejected)"; return parts; }
 
-        // ---- magazine centre + slide axis + footprint
         Vector3 sum = Vector3.zero; int n = 0; float minY = 1e9f, maxY = -1e9f;
         float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
         foreach (var it in items)
@@ -299,7 +284,6 @@ public static class GunMagSplit
             Mathf.Clamp((maxX - minX) * 0.5f, 0.012f, 0.040f),
             Mathf.Clamp((maxZ - minZ) * 0.5f, 0.014f, 0.050f), 0f);
 
-        // ---- build body + mag meshes (both baked into gun space)
         int bodyIdx = 0;
         foreach (var it in items)
         {
@@ -320,7 +304,6 @@ public static class GunMagSplit
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
 
-            // magazine part, re-indexed and centred on the magazine's centre
             var map = new Dictionary<int, int>();
             var verts = new List<Vector3>(); var norms = new List<Vector3>(); var uvs = new List<Vector2>();
             var mtris = new List<int>[sc];

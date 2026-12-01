@@ -1,14 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Procedural two-handed weapon hold for the enemy characters. Runs in LateUpdate (called from Enemy), i.e. after
-// the animation has been evaluated, so it overrides the one-handed pistol pose of the arms.
 public class CharacterRig : MonoBehaviour
 {
-    // ---- tuning (if a grip looks off on a particular gun, change these) ----
-    public static float RightGripY = -0.08f, RightGripZ = 0.00f;   // right hand: metres below barrel line / fraction of gun length along it
-    public static float LeftGripY = -0.03f, LeftGripZ = 0.36f;      // left hand on the foregrip
-    public static bool AlignHands = false;                          // also rotate the hands to match the gun (needs the Euler offsets below)
+    public static float RightGripY = -0.08f, RightGripZ = 0.00f;
+    public static float LeftGripY = -0.03f, LeftGripZ = 0.36f;
+    public static bool AlignHands = false;
     public static Vector3 RightHandEuler = Vector3.zero, LeftHandEuler = Vector3.zero;
 
     Transform spine1, spine2, spine3;
@@ -73,12 +70,10 @@ public class CharacterRig : MonoBehaviour
         if (b != null) b.rotation = Quaternion.AngleAxis(deg, axis) * b.rotation;
     }
 
-    // aimDir: world direction the gun should point. bodyFwd: the way the enemy's body faces. gunLen: gun length in metres.
     public void Pose(Transform gun, Vector3 aimDir, float k, Vector3 bodyFwd, float gunLen)
     {
         if (!Ready) return;
 
-        // 1) turn the torso towards the aim so the arms don't have to stretch across the body
         float ang; Vector3 axis;
         Quaternion.FromToRotation(bodyFwd, aimDir).ToAngleAxis(out ang, out axis);
         if (ang > 180f) ang -= 360f;
@@ -87,12 +82,10 @@ public class CharacterRig : MonoBehaviour
         Twist(spine2, axis, ang * 0.35f);
         Twist(spine3, axis, ang * 0.40f);
 
-        // 2) gun sits in front of the chest, slightly towards the body centre line, pointing along the aim
         Vector3 right = Vector3.Cross(Vector3.up, aimDir).normalized;
         Vector3 pos = uaR.position + aimDir * (0.26f * gunLen + 0.05f * k) - right * (0.11f * k) + Vector3.down * (0.10f * k);
         gun.SetPositionAndRotation(pos, Quaternion.LookRotation(aimDir, Vector3.up));
 
-        // 3) both arms reach for the grips; elbows point down and outwards
         Vector3 rg = gun.TransformPoint(new Vector3(0f, RightGripY, RightGripZ * gunLen));
         Vector3 lg = gun.TransformPoint(new Vector3(0f, LeftGripY, LeftGripZ * gunLen));
         Solve(uaR, laR, hR, rg, Vector3.down * 0.6f + right * 0.5f);
@@ -105,7 +98,6 @@ public class CharacterRig : MonoBehaviour
         }
     }
 
-    // two-bone IK: a = upper arm, b = forearm, c = hand
     static void Solve(Transform a, Transform b, Transform c, Vector3 target, Vector3 poleDir)
     {
         Vector3 pa = a.position, pb = b.position, pc = c.position;
@@ -126,7 +118,6 @@ public class CharacterRig : MonoBehaviour
         Vector3 elbow = pa + dir * (l1 * cosA) + bend * (l1 * sinA);
 
         a.rotation = Quaternion.FromToRotation(pb - pa, elbow - pa) * a.rotation;
-        // the forearm and hand moved with the upper arm: now aim the forearm at the target
         b.rotation = Quaternion.FromToRotation(c.position - b.position, (pa + dir * d) - b.position) * b.rotation;
     }
 }

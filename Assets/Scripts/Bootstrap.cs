@@ -2,7 +2,6 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
-// Entry point. Runs automatically after the (empty) scene loads and builds the entire game in code.
 public static class Bootstrap
 {
     static bool built;
@@ -25,9 +24,8 @@ public static class Bootstrap
 
         var ui = new GameObject("TouchControls").AddComponent<TouchControls>();
 
-        // player
         var pGo = new GameObject("Player");
-        pGo.layer = 2; // Ignore Raycast, so shots never hit the player
+        pGo.layer = 2;
         pGo.transform.position = LevelBuilder.SpawnPos;
         var cc = pGo.AddComponent<CharacterController>();
         cc.height = 1.8f; cc.radius = 0.35f; cc.center = new Vector3(0f, 0.9f, 0f);
@@ -65,7 +63,6 @@ public static class Bootstrap
             LevelBuilder.ExtractBounds, LevelBuilder.Beacon, LevelBuilder.SpawnPickups);
     }
 
-    // golden-hour dusk: low warm sun, long shadows, orange haze
     static void SetupLighting()
     {
         var sunGo = new GameObject("Sun");
@@ -118,7 +115,6 @@ public static class Bootstrap
         vol.sharedProfile = profile;
     }
 
-    // Dead Eye drains the colour towards sepia; idling in slowed time cools it towards blue.
     public static void ApplyLook(float deadEye, float slow)
     {
         if (adj == null) return;

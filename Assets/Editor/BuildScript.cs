@@ -8,9 +8,6 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
-// Called by GameCI (buildMethod: BuildScript.BuildAndroid).
-// Everything the project needs that normally comes from clicking in the editor is created here:
-// URP pipeline asset, base materials, skybox material, the (empty) start scene and Android player settings.
 public static class BuildScript
 {
     const string ScenePath = "Assets/Scenes/Main.unity";
@@ -66,7 +63,6 @@ public static class BuildScript
         return null;
     }
 
-    // ------------------------------------------------------------------ assets
     static void PrepareAssets()
     {
         Directory.CreateDirectory("Assets/Resources");
@@ -77,7 +73,6 @@ public static class BuildScript
         MakeMaterial("Assets/Resources/BaseUnlit.mat", "Universal Render Pipeline/Unlit");
         MakeMaterial("Assets/Resources/BaseParticle.mat", "Universal Render Pipeline/Particles/Unlit");
 
-        // dusk sky for Level 1
         var sky = MakeMaterial("Assets/Resources/Sky.mat", "Skybox/Procedural");
         sky.SetFloat("_SunSize", 0.06f);
         sky.SetFloat("_SunSizeConvergence", 4f);
@@ -116,7 +111,6 @@ public static class BuildScript
 
         ScriptableRendererData rd = null;
 
-        // 1) the same internal helper the "Create > URP Asset (with Universal Renderer)" menu uses
         try
         {
             var asm = typeof(UniversalRenderPipelineAsset).Assembly;
@@ -131,7 +125,6 @@ public static class BuildScript
         }
         catch (Exception e) { Debug.LogWarning("CreateRendererAsset reflection failed: " + e.Message); }
 
-        // 2) fallback: create it by hand and let ResourceReloader fill in shaders / post-process data
         if (rd == null)
         {
             Debug.LogWarning("Falling back to manual UniversalRendererData creation.");
@@ -147,7 +140,6 @@ public static class BuildScript
         var rp = UniversalRenderPipelineAsset.Create(rd);
         AssetDatabase.CreateAsset(rp, assetPath);
 
-        // tuned for phones; set through SerializedObject so a renamed field only skips that line
         var so = new SerializedObject(rp);
         SetFloat(so, "m_ShadowDistance", 55f);
         SetInt(so, "m_ShadowCascadeCount", 2);
@@ -156,7 +148,7 @@ public static class BuildScript
         SetFloat(so, "m_RenderScale", 1f);
         SetInt(so, "m_MainLightShadowmapResolution", 2048);
         SetBool(so, "m_SoftShadowsSupported", true);
-        SetInt(so, "m_AdditionalLightsRenderingMode", 1);        // per-pixel extra lights (garage lights, muzzle flash)
+        SetInt(so, "m_AdditionalLightsRenderingMode", 1);
         SetInt(so, "m_AdditionalLightsPerObjectLimit", 4);
         so.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(rp);
@@ -183,9 +175,6 @@ public static class BuildScript
     static void SetInt(SerializedObject so, string n, int v) { var p = so.FindProperty(n); if (p != null) p.intValue = v; else Debug.LogWarning("URP field missing: " + n); }
     static void SetBool(SerializedObject so, string n, bool v) { var p = so.FindProperty(n); if (p != null) p.boolValue = v; else Debug.LogWarning("URP field missing: " + n); }
 
-    // ------------------------------------------------------------------ app icon
-    // Upload a square PNG named icon.png (any capitalisation) to the repo root and it becomes the app icon.
-    // No icon.png, or any problem with it, just means Unity's default icon is used; this never fails the build.
     static void ApplyIcon()
     {
         try
@@ -245,7 +234,6 @@ public static class BuildScript
         }
     }
 
-    // ------------------------------------------------------------------ player settings
     static void ConfigurePlayer()
     {
         PlayerSettings.companyName = "FPSStart";
@@ -259,7 +247,6 @@ public static class BuildScript
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
         PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.Low);
 
-        // keep all engine components (this game builds everything from code, so the stripper can't tell what's used)
         PlayerSettings.stripEngineCode = false;
 
         PlayerSettings.colorSpace = ColorSpace.Linear;

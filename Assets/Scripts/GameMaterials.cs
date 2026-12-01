@@ -1,6 +1,5 @@
 using UnityEngine;
 
-// Creates URP materials at runtime from base materials that BuildScript stores in Assets/Resources.
 public static class GameMaterials
 {
     static Material _lit, _unlit, _particle;

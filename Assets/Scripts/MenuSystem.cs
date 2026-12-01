@@ -4,7 +4,6 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-// Main menu, pause menu, settings, touch-layout editor and results screen. Created by TouchControls.
 public class MenuSystem : MonoBehaviour
 {
     public static MenuSystem I { get; private set; }
@@ -41,7 +40,7 @@ public class MenuSystem : MonoBehaviour
         {
             var es = new GameObject("EventSystem");
             es.AddComponent<EventSystem>();
-            es.AddComponent<StandaloneInputModule>();   // works with the legacy Input class the game already uses
+            es.AddComponent<StandaloneInputModule>();
         }
 
         BuildMain(); BuildPause(); BuildSettings(); BuildLayout(); BuildResults();
@@ -50,7 +49,6 @@ public class MenuSystem : MonoBehaviour
 
     RectTransform NewPage(string name) { return UiKit.Stretch(name, canvas.transform); }
 
-    // ------------------------------------------------------------ public api
     public void ShowMain() { Show(Page.Main); }
     public void ShowPause() { Show(Page.Pause); }
     public void HideAll() { Show(Page.None); }
@@ -60,7 +58,6 @@ public class MenuSystem : MonoBehaviour
         Show(Page.Results);
     }
 
-    // Android back button / Escape. Returns true when a menu handled it.
     public bool Back()
     {
         switch (cur)
@@ -88,7 +85,6 @@ public class MenuSystem : MonoBehaviour
 
     void OpenSettings(Page from) { settingsFrom = from; Show(Page.Settings); }
 
-    // ------------------------------------------------------------ main menu
     void BuildMain()
     {
         main = NewPage("Main");
@@ -116,7 +112,6 @@ public class MenuSystem : MonoBehaviour
         hint.color = new Color(1f, 1f, 1f, 0.45f);
     }
 
-    // ------------------------------------------------------------ pause
     void BuildPause()
     {
         pause = NewPage("Pause");
@@ -140,7 +135,6 @@ public class MenuSystem : MonoBehaviour
         pauseStats.text = "KILLS " + gm.Kills + "     SCORE " + gm.Score.ToString("N0") + "     TIME " + m + ":" + s.ToString("00");
     }
 
-    // ------------------------------------------------------------ results
     void BuildResults()
     {
         results = NewPage("Results");
@@ -156,7 +150,6 @@ public class MenuSystem : MonoBehaviour
         UiKit.Btn(panel, "MAIN MENU", Mid, new Vector2(210f, -285f), new Vector2(380f, 96f), false, () => GameManager.I.QuitToMenu(), 36);
     }
 
-    // ------------------------------------------------------------ settings
     Slider AddSlider(RectTransform parent, string label, float x, float y, float min, float max, Action<float> onChange, out Text valueText)
     {
         UiKit.Txt(parent, label + "L", label, 30, TextAnchor.MiddleLeft, Mid, new Vector2(x, y + 50f), new Vector2(560f, 44f));
@@ -214,7 +207,6 @@ public class MenuSystem : MonoBehaviour
         SyncFpsLabel();
     }
 
-    // ------------------------------------------------------------ touch layout editor
     void BuildLayout()
     {
         layout = NewPage("Layout");
@@ -292,7 +284,6 @@ public class MenuSystem : MonoBehaviour
         UpdateSizeLabel();
     }
 
-    // keeps a control fully on screen
     public void Clamp(GameSettings.Slot s)
     {
         float sf = ScaleFactor;

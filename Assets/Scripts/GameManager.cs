@@ -1,13 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// World time vs real time. The player, weapon and UI always run on real time; enemies, bullets, casings and
-// their animations run on GameTime.Dt, which slows down when the player stands still and almost stops in Dead Eye.
 public static class GameTime
 {
     public static float Scale = 1f;
     public static float Now;
-    public static bool Paused;   // set by GameManager.Pause(): everything running on RealDt/Dt freezes
+    public static bool Paused;
     public static float RealDt { get { return Paused ? 0f : Mathf.Min(Time.unscaledDeltaTime, 0.05f); } }
     public static float Dt { get { return RealDt * Scale; } }
     public static float AudioPitch { get { return Mathf.Lerp(0.6f, 1f, Mathf.InverseLerp(0.04f, 1f, Scale)); } }
@@ -27,8 +25,6 @@ public class Wave
     public Wave Add(EnemyType t, float x, float y, float z) { Spawns.Add(new SpawnDef(t, new Vector3(x, y, z))); return this; }
 }
 
-// One fight arena. The player entering Trigger starts it, LockBarriers close behind them, enemies arrive in waves,
-// and clearing the last wave opens ExitBarriers and moves the checkpoint forward.
 public class LevelZone
 {
     public int Id;
@@ -47,7 +43,6 @@ public class LevelZone
     public readonly List<GameObject> LockBarriers = new List<GameObject>();
     public readonly List<GameObject> ExitBarriers = new List<GameObject>();
 
-    // runtime
     public bool Started, Cleared;
     public int WaveIndex;
     public float NextWaveTimer = 1.1f;
@@ -110,15 +105,13 @@ public class Pickup : MonoBehaviour
     }
 }
 
-// Game flow: main menu -> playing (pausable) -> dead -> retry from checkpoint -> results. Owns time scale,
-// scoring, zones, waves, pickups and the HUD feed. Menus themselves live in MenuSystem.
 [DefaultExecutionOrder(-50)]
 public class GameManager : MonoBehaviour
 {
     public static GameManager I { get; private set; }
     public enum State { Title, Playing, Dead, Complete }
 
-    public const float IdleScale = 0.34f;      // world speed while the player stands still
+    public const float IdleScale = 0.34f;
     public const string GameName = "HAIRTRIGGER";
     public const string LevelName = "LEVEL 1  -  DEAD STREET";
 
@@ -203,7 +196,6 @@ public class GameManager : MonoBehaviour
         s.Play();
     }
 
-    // ------------------------------------------------------------------ screens
     void ShowTitle()
     {
         Mode = State.Title;
@@ -245,7 +237,6 @@ public class GameManager : MonoBehaviour
                 + "\nACCURACY  " + acc + "%      DEATHS  " + Deaths + "      SCORE  " + Score.ToString("N0");
     }
 
-    // ------------------------------------------------------------------ pause / menu flow (called by MenuSystem + TouchControls)
     public void StartGame() { if (Mode == State.Title) BeginGame(); }
 
     public void Pause()
@@ -271,7 +262,6 @@ public class GameManager : MonoBehaviour
     public void RestartLevel() { ResetWorld(); BeginGame(); }
     public void QuitToMenu() { ResetWorld(); ShowTitle(); }
 
-    // ------------------------------------------------------------------ zones
     void PrepareZone(LevelZone z)
     {
         z.Alive.Clear();
@@ -354,10 +344,8 @@ public class GameManager : MonoBehaviour
         PrepareZone(z);
     }
 
-    // ------------------------------------------------------------------ per frame
     void Update()
     {
-        // Android back button / Escape: back out of a menu, or pause during play
         if (Input.GetKeyDown(KeyCode.Escape) && !MenuSystem.I.Back() && Mode == State.Playing) Pause();
 
         float rdt = GameTime.RealDt;
@@ -367,7 +355,7 @@ public class GameManager : MonoBehaviour
         switch (Mode)
         {
             case State.Title:
-                break;                                  // the main menu drives this now (MenuSystem -> StartGame)
+                break;
             case State.Playing:
                 UpdatePlaying(rdt);
                 break;
@@ -410,7 +398,6 @@ public class GameManager : MonoBehaviour
         LevelTime += rdt;
         if (comboTimer > 0f) { comboTimer -= rdt; if (comboTimer <= 0f) Combo = 0; }
 
-        // start the next arena when the player walks into it (the previous one must be cleared)
         if (zoneIdx + 1 < zones.Count)
         {
             var nz = zones[zoneIdx + 1];
@@ -438,7 +425,6 @@ public class GameManager : MonoBehaviour
         if (z.Alive.Count == 0 && !more) ClearZone(z);
     }
 
-    // ------------------------------------------------------------------ player events
     public void OnPlayerDied()
     {
         if (Mode != State.Playing) return;
@@ -459,7 +445,7 @@ public class GameManager : MonoBehaviour
         if (inFight)
         {
             ResetZone(z);
-            zoneIdx--;                // so the zone starts again as the player lands back in it
+            zoneIdx--;
         }
         Player.Teleport(cpPos, cpYaw);
         Weapon.OnRespawn();
@@ -476,7 +462,6 @@ public class GameManager : MonoBehaviour
         Player.Teleport(cpPos, cpYaw);
     }
 
-    // puts the whole level back to its starting state (used by restart + quit to menu)
     void ResetWorld()
     {
         EnemyBullet.ClearAll();
@@ -500,7 +485,6 @@ public class GameManager : MonoBehaviour
         if (DeadEye.I != null) DeadEye.I.ResetMeter();
     }
 
-    // ------------------------------------------------------------------ gameplay events
     public void OnShotFired()
     {
         ShotsFired++;
@@ -548,13 +532,11 @@ public class GameManager : MonoBehaviour
         Color col = deadEye ? new Color(1f, 0.8f, 0.3f) : (head ? new Color(1f, 0.85f, 0.2f) : Color.white);
         TouchControls.I.Popup(label + "  +" + pts, col);
 
-        // drops
         Vector3 p = e.transform.position + Vector3.up * 0.2f;
         if (Random.Range(0, 100) < e.HealthDropPct) Pickup.Create(PickupType.Health, p + new Vector3(0.4f, 0f, 0f));
         if (Random.Range(0, 100) < e.AmmoDropPct) Pickup.Create(PickupType.Ammo, p - new Vector3(0.4f, 0f, 0f));
     }
 
-    // Dead Eye hands over its kill count when an execution ends
     public void OnDeadEyeFinished()
     {
         if (deRunKills >= 3)
@@ -566,7 +548,6 @@ public class GameManager : MonoBehaviour
         deRunKills = 0;
     }
 
-    // ------------------------------------------------------------------ HUD
     void FeedHud(float rdt)
     {
         var hud = TouchControls.I;
@@ -583,7 +564,6 @@ public class GameManager : MonoBehaviour
         float slow = 1f - Mathf.InverseLerp(IdleScale, 1f, GameTime.Scale);
         Bootstrap.ApplyLook(deLook, Mathf.Clamp01(slow) * (1f - deLook));
 
-        // incoming fire arrows
         int n = 0;
         if (Mode == State.Playing && Player.Cam != null)
         {

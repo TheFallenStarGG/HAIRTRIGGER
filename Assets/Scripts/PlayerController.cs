@@ -1,18 +1,16 @@
 using UnityEngine;
 
-// First-person movement, look, health, dash and camera feel. All input comes from TouchControls.
-// The player always runs on real time: only the world (enemies, bullets) follows GameTime.Scale.
 public class PlayerController : MonoBehaviour
 {
     public float WalkSpeed = 5.2f;
     public float SprintSpeed = 8.6f;
     public float JumpHeight = 1.2f;
     public float Gravity = -24f;
-    public float LookSensitivity = 0.16f;   // degrees per pixel at 1080p (multiplied by the Settings sensitivity slider)
+    public float LookSensitivity = 0.16f;
 
     public float MaxHealth = 100f;
     public float Health = 100f;
-    public bool Frozen;                      // title screen, death, results
+    public bool Frozen;
 
     public const float DashTime = 0.20f;
     public const float DashSpeed = 17f;
@@ -66,7 +64,6 @@ public class PlayerController : MonoBehaviour
 
     public void AddShake(float amount) { shake = Mathf.Max(shake, amount); }
 
-    // Dead Eye drives the camera towards a point while this is called every frame
     public void AimAt(Vector3 point, float rate)
     {
         aimPoint = point;
@@ -137,7 +134,6 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        // ---- look (slower while aiming down sights); Dead Eye can take the camera over
         Vector2 d = Vector2.zero;
         if (Time.frameCount - aimFrame <= 1)
         {
@@ -159,7 +155,6 @@ public class PlayerController : MonoBehaviour
         LookDeltaDeg = d;
         recoilPitch = Mathf.Lerp(recoilPitch, 0f, dt * 8f);
 
-        // ---- move
         Vector2 m = TouchControls.Move;
         bool jumpPressed = TouchControls.ConsumeJump();
         bool dashPressed = TouchControls.ConsumeDash();
@@ -196,13 +191,11 @@ public class PlayerController : MonoBehaviour
         lastVy = vy;
         cc.Move((horizVel + Vector3.up * vy) * dt);
 
-        // landing
         if (!wasGrounded && cc.isGrounded) { pendingLand = -lastVy > 4f ? -lastVy : 0f; landDip = Mathf.Clamp(pendingLand * 0.012f, 0f, 0.12f); }
         wasGrounded = cc.isGrounded;
         Vector3 v = cc.velocity; v.y = 0f;
         HorizontalSpeed = v.magnitude;
 
-        // footsteps
         float walkAmt = cc.isGrounded ? Mathf.Clamp01(HorizontalSpeed / WalkSpeed) : 0f;
         bobT += dt * (IsSprinting ? 11f : 8.5f) * walkAmt;
         stepDist += HorizontalSpeed * dt;
@@ -216,7 +209,6 @@ public class PlayerController : MonoBehaviour
 
         ApplyCamera(dt, walkAmt, ads, deadEyeOn);
 
-        // fell out of the world
         if (transform.position.y < -30f)
         {
             if (GameManager.I != null) GameManager.I.PlayerFell();

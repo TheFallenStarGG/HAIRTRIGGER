@@ -1,6 +1,5 @@
 using UnityEngine;
 
-// Procedurally generated sound effects so the project needs no audio files.
 public static class ProcAudio
 {
     const int SR = 44100;
@@ -97,7 +96,6 @@ public static class ProcAudio
         return Make("whoosh", d);
     }
 
-    // entering Dead Eye: sub thump, falling chirp, heartbeat
     public static AudioClip DeadEyeIn()
     {
         float len = 1.0f;
