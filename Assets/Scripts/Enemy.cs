@@ -162,6 +162,7 @@ public class Enemy : MonoBehaviour
     NavMeshAgent agent;
     bool agentOk;
     CharacterAnim anim;
+    CharacterRig rig;          // two-handed weapon hold (spine twist + arm IK)
     Transform handBone, gunT, muzzleT;
     LineRenderer laser;
     Transform flashObj;
@@ -281,6 +282,7 @@ public class Enemy : MonoBehaviour
         try { hasModel = AssetLibrary.TryCharacter(tr, charCounter++, height, out anim, out handBone); }
         catch (System.Exception e) { Debug.LogWarning("Enemy model failed: " + e.Message); hasModel = false; anim = null; }
         if (!hasModel) BuildPrimitiveBody();
+        if (hasModel) rig = CharacterRig.Build(tr.Find("Character"));
 
         foreach (var r in GetComponentsInChildren<Renderer>())
         {
@@ -684,19 +686,27 @@ public class Enemy : MonoBehaviour
         return (dir + Random.insideUnitSphere * Mathf.Tan(deg * Mathf.Deg2Rad)).normalized;
     }
 
-    // the gun follows the right hand (or a fixed chest-height point) but always points where the enemy is aiming
+    // The gun is held with both hands (CharacterRig: spine twist + two-bone arm IK) and always points where the
+    // enemy is aiming. Falls back to the old hand-attached gun if the arm bones can't be found.
     void LateUpdate()
     {
         if (gunT == null || IsDead) return;
+        bool rigOk = rig != null && rig.Ready;
         Vector3 pos;
-        if (handBone != null) pos = handBone.position;
+        if (rigOk) pos = rig.ShoulderPos;
+        else if (handBone != null) pos = handBone.position;
         else pos = tr.position + tr.up * (1.25f * k) + tr.right * (0.17f * k) + tr.forward * (0.28f * k);
 
+        var gm = GameManager.I;
         Vector3 want;
         if (atk != Atk.Cool && IsAwake) want = aimPos - pos;
-        else want = tr.forward + Vector3.down * 0.18f;
+        else if (IsAwake && hasLos && gm != null && gm.Active && gm.Player != null)
+            want = gm.Player.transform.position + Vector3.up * 1.15f - pos;      // weapon up while they have a line on you
+        else want = tr.forward + Vector3.down * 0.18f;                              // relaxed, gun lowered
         if (want.sqrMagnitude < 0.0001f) want = tr.forward;
+
         gunDirCur = Vector3.Slerp(gunDirCur, want.normalized, 1f - Mathf.Exp(-GameTime.RealDt * 12f));
-        gunT.SetPositionAndRotation(pos, Quaternion.LookRotation(gunDirCur, Vector3.up));
+        if (rigOk) rig.Pose(gunT, gunDirCur.normalized, k, tr.forward, gunLen);
+        else gunT.SetPositionAndRotation(pos, Quaternion.LookRotation(gunDirCur, Vector3.up));
     }
 }
