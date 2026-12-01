@@ -1,0 +1,66 @@
+name: 3 - Generate Android signing key
+
+# Run ONCE: Actions tab -> "3 - Generate Android signing key" -> Run workflow.
+# Needs a repo secret named ANDROID_KEYSTORE_PASSWORD. Creates signing/hairtrigger.keystore and commits it.
+# It refuses to run if the keystore already exists, because replacing the key forces another uninstall.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    name: Generate key
+    runs-on: ubuntu-latest
+    env:
+      STOREPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Refuse to replace an existing key
+        run: |
+          if [ -f signing/hairtrigger.keystore ]; then
+            echo "::error::signing/hairtrigger.keystore already exists. Not replacing it, because a new key would force another uninstall. Delete the file yourself first if you really want a new key."
+            exit 1
+          fi
+
+      - name: Check the password secret
+        run: |
+          if [ -z "$STOREPASS" ]; then
+            echo "::error::Repo secret ANDROID_KEYSTORE_PASSWORD is missing. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if ! printf '%s' "$STOREPASS" | grep -Eq '^[A-Za-z0-9]{24,}$'; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD must be at least 24 characters, letters and digits only (the repo is public, so the password is the only protection)."
+            exit 1
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate keystore
+        run: |
+          mkdir -p signing
+          keytool -genkeypair -v \
+            -keystore signing/hairtrigger.keystore \
+            -storetype PKCS12 \
+            -storepass:env STOREPASS \
+            -keypass:env STOREPASS \
+            -alias hairtrigger \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=HAIRTRIGGER, O=FPSStart, C=US" < /dev/null
+          echo "Key fingerprint (public info, safe to share):"
+          keytool -list -v -keystore signing/hairtrigger.keystore -storepass:env STOREPASS -alias hairtrigger | grep -E "SHA256|Valid"
+
+      - name: Commit keystore
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f signing/hairtrigger.keystore
+          git commit -m "Add Android signing keystore"
+          git push
