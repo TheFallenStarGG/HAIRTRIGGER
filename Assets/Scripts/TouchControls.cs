@@ -5,9 +5,10 @@ using UnityEngine.UI;
 // Builds the whole touch HUD in code and turns multi-touch input into game input.
 //   left side of the screen  -> floating move stick
 //   right side               -> free look (drag)
-//   buttons                  -> FIRE (hold), JUMP, RELOAD, SPRINT (toggle), AIM (toggle), DASH, DEAD EYE
+//   buttons                  -> FIRE (hold), JUMP, RELOAD, SPRINT (toggle), AIM (toggle), DASH, DEAD EYE, PAUSE
+// Button positions/sizes come from GameSettings (editable in Settings -> Edit touch layout).
 // Also owns every piece of HUD feedback: health, Dead Eye meter, score/combo, banners, marks, threat arrows,
-// damage flashes and the title / death / results overlay.
+// damage flashes and the death overlay. Menus live in MenuSystem.
 [DefaultExecutionOrder(-100)]
 public class TouchControls : MonoBehaviour
 {
@@ -17,7 +18,7 @@ public class TouchControls : MonoBehaviour
     public static bool FireHeld { get; private set; }
     public static bool SprintHeld { get; private set; }
     public static bool AdsOn { get; private set; }
-    public static bool InputBlocked;          // title / death / results: gameplay input ignored
+    public static bool InputBlocked;          // menus / death / results: gameplay input ignored
     public static bool TapThisFrame { get; private set; }
 
     static bool jumpQueued, reloadQueued, dashQueued, deadEyeQueued, firePressQueued;
@@ -28,14 +29,23 @@ public class TouchControls : MonoBehaviour
     public static bool ConsumeFirePress() { bool r = firePressQueued; firePressQueued = false; return r; }
     public static void CancelAds() { AdsOn = false; }
 
-    enum Role { None, Joystick, Look, Fire, Jump, Reload, Sprint, Ads, Dash, DeadEye }
+    enum Role { None, Joystick, Look, Fire, Jump, Reload, Sprint, Ads, Dash, DeadEye, Pause }
+
+    class Pad
+    {
+        public GameSettings.Slot S;
+        public RectTransform RT;
+        public Image Fill, Rim, Icon, Meter;
+        public Color Accent;
+    }
 
     const int MaxMarkUi = 10;
     const int MaxThreatUi = 8;
 
     readonly Dictionary<int, Role> roles = new Dictionary<int, Role>();
+    readonly Dictionary<string, Pad> pads = new Dictionary<string, Pad>();
     readonly Vector3[] corners = new Vector3[4];
-    readonly Vector2 joyIdle = new Vector2(330f, 290f);   // canvas units
+    Vector2 joyIdle;                                       // canvas units
     readonly RectTransform[] crossBars = new RectTransform[4];
     readonly Image[] crossImgs = new Image[4];
     readonly Image[] hitBars = new Image[4];
@@ -47,13 +57,14 @@ public class TouchControls : MonoBehaviour
     Image dotImg;
 
     Canvas canvas;
-    RectTransform joyBase, joyKnob, fireRT, jumpRT, reloadRT, sprintRT, adsRT, dashRT, deadEyeRT;
-    Image joyBaseImg, joyKnobImg, fireImg, jumpImg, reloadImg, sprintImg, adsImg, dashImg, deadEyeImg;
+    RectTransform hudRT, controlsRT, joyBase, joyKnob;
+    CanvasGroup controlsGroup;
+    Image joyBaseImg, joyFillImg, joyKnobImg;
     Text deadEyeLabel;
     Text ammoText, fpsText, scoreText, popupText, bannerText, objectiveText, hpLabel;
     Text ovTitle, ovSub, ovBody, ovTap;
-    Image ovBg, hurtVig, deVig, hpFill, deFill, comboFill;
-    RectTransform hpFillRT, deFillRT, comboFillRT, topBar, bottomBar;
+    Image ovBg, hurtVig, deVig, hpFill, deFill;
+    RectTransform hpFillRT, deFillRT, topBar, bottomBar;
     Font font;
     Sprite circle, ring, white, vignette;
 
@@ -76,11 +87,8 @@ public class TouchControls : MonoBehaviour
         I = this;
         AdsOn = false;
         InputBlocked = true;
-        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        circle = MakeCircle(128, 0f);
-        ring = MakeCircle(256, 0.88f);
-        white = Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 4f, 4f), new Vector2(0.5f, 0.5f), 100f);
-        vignette = MakeVignette(128);
+        font = UiKit.Font;
+        circle = UiKit.Disc; ring = UiKit.Ring; white = UiKit.White; vignette = UiKit.Vignette;
 
         var cgo = new GameObject("Canvas");
         cgo.transform.SetParent(transform, false);
@@ -94,7 +102,7 @@ public class TouchControls : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
         Transform c = cgo.transform;
 
-        Vector2 BL = new Vector2(0f, 0f), BR = new Vector2(1f, 0f), TL = new Vector2(0f, 1f), TR = new Vector2(1f, 1f), MID = new Vector2(0.5f, 0.5f);
+        Vector2 BL = new Vector2(0f, 0f), TL = new Vector2(0f, 1f), TR = new Vector2(1f, 1f), MID = new Vector2(0.5f, 0.5f);
 
         // ---- full-screen layers (behind everything else)
         deVig = Img(Full("DeadEyeVignette", c), vignette, new Color(1f, 0.72f, 0.3f, 0f));
@@ -104,10 +112,14 @@ public class TouchControls : MonoBehaviour
         topBar = StretchBar("TopBar", c, true, 110f);
         bottomBar = StretchBar("BottomBar", c, false, 110f);
 
+        // ---- everything the player sees while playing lives under "Hud" so menus can hide it in one go
+        hudRT = Full("Hud", c);
+        Transform h = hudRT;
+
         // ---- threat arrows (enemy is lining up a shot at you)
         for (int i = 0; i < MaxThreatUi; i++)
         {
-            threatRT[i] = MakeRT("Threat" + i, c, MID, Vector2.zero, new Vector2(16f, 70f));
+            threatRT[i] = MakeRT("Threat" + i, h, MID, Vector2.zero, new Vector2(16f, 70f));
             threatImg[i] = Img(threatRT[i], circle, new Color(1f, 0.15f, 0.1f, 0f));
             threatRT[i].gameObject.SetActive(false);
         }
@@ -115,7 +127,7 @@ public class TouchControls : MonoBehaviour
         // ---- Dead Eye marks
         for (int i = 0; i < MaxMarkUi; i++)
         {
-            markRT[i] = MakeRT("Mark" + i, c, BL, Vector2.zero, new Vector2(78f, 78f));
+            markRT[i] = MakeRT("Mark" + i, h, BL, Vector2.zero, new Vector2(78f, 78f));
             markImg[i] = Img(markRT[i], ring, new Color(1f, 0.25f, 0.15f, 0.95f));
             var tr = MakeRT("Num", markRT[i], MID, Vector2.zero, new Vector2(78f, 78f));
             var t = tr.gameObject.AddComponent<Text>();
@@ -126,45 +138,56 @@ public class TouchControls : MonoBehaviour
         }
 
         // ---- health + dead eye bars (top left)
-        var hpBg = MakeRT("HpBg", c, TL, new Vector2(40f, -92f), new Vector2(460f, 30f));
+        var hpBg = MakeRT("HpBg", h, TL, new Vector2(40f, -92f), new Vector2(460f, 34f));
         hpBg.pivot = new Vector2(0f, 1f);
-        Img(hpBg, white, new Color(0f, 0f, 0f, 0.5f));
-        hpFillRT = MakeRT("HpFill", hpBg, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        Img(hpBg, UiKit.RRect(8), new Color(0f, 0f, 0f, 0.55f), true);
+        hpFillRT = MakeRT("HpFill", hpBg, MID, Vector2.zero, Vector2.zero);
         StretchFill(hpFillRT);
-        hpFill = Img(hpFillRT, white, new Color(0.3f, 1f, 0.5f, 0.95f));
-        hpLabel = Label("HpLabel", hpBg, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 30f), 22, TextAnchor.MiddleCenter);
-        hpLabel.text = "HEALTH";
+        hpFill = Img(hpFillRT, UiKit.RRect(8), new Color(0.3f, 1f, 0.5f, 0.95f), true);
+        var hpLine = MakeRT("HpLine", hpBg, MID, Vector2.zero, Vector2.zero);
+        StretchFill(hpLine);
+        Img(hpLine, UiKit.RRectOutline(8, 2f), new Color(1f, 1f, 1f, 0.3f), true);
+        hpLabel = Label("HpLabel", hpBg, MID, Vector2.zero, new Vector2(460f, 34f), 24, TextAnchor.MiddleCenter);
         hpLabel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
 
-        var deBg = MakeRT("DeBg", c, TL, new Vector2(40f, -130f), new Vector2(460f, 16f));
+        var deBg = MakeRT("DeBg", h, TL, new Vector2(40f, -132f), new Vector2(460f, 14f));
         deBg.pivot = new Vector2(0f, 1f);
-        Img(deBg, white, new Color(0f, 0f, 0f, 0.5f));
-        deFillRT = MakeRT("DeFill", deBg, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        Img(deBg, UiKit.RRect(6), new Color(0f, 0f, 0f, 0.55f), true);
+        deFillRT = MakeRT("DeFill", deBg, MID, Vector2.zero, Vector2.zero);
         StretchFill(deFillRT);
-        deFill = Img(deFillRT, white, new Color(1f, 0.72f, 0.2f, 0.95f));
+        deFill = Img(deFillRT, UiKit.RRect(6), new Color(1f, 0.72f, 0.2f, 0.95f), true);
 
-        // ---- movement stick + buttons
-        joyBase = MakeRT("JoyBase", c, BL, joyIdle, new Vector2(300f, 300f));
-        joyBaseImg = Img(joyBase, ring, new Color(1f, 1f, 1f, 0.22f));
-        joyKnob = MakeRT("JoyKnob", c, BL, joyIdle, new Vector2(130f, 130f));
+        // ---- touch controls (own group so the opacity setting only affects these)
+        controlsRT = Full("Controls", h);
+        controlsGroup = controlsRT.gameObject.AddComponent<CanvasGroup>();
+        controlsGroup.blocksRaycasts = false;
+        controlsGroup.interactable = false;
+
+        var js = GameSettings.Get("joy");
+        joyIdle = js.Pos;
+        joyBase = MakeRT("JoyBase", controlsRT, BL, js.Pos, new Vector2(js.Size, js.Size));
+        joyFillImg = Img(Full("Fill", joyBase), circle, new Color(0f, 0f, 0f, 0.25f));
+        joyBaseImg = Img(Full("Rim", joyBase), ring, new Color(1f, 1f, 1f, 0.22f));
+        joyKnob = MakeRT("JoyKnob", controlsRT, BL, js.Pos, new Vector2(js.Size * 0.43f, js.Size * 0.43f));
         joyKnobImg = Img(joyKnob, circle, new Color(1f, 1f, 1f, 0.22f));
 
-        fireRT = Button("Fire", c, BR, new Vector2(-230f, 270f), 220f, "FIRE", out fireImg, null);
-        jumpRT = Button("Jump", c, BR, new Vector2(-480f, 140f), 150f, "JUMP", out jumpImg, null);
-        reloadRT = Button("Reload", c, BR, new Vector2(-480f, 350f), 130f, "RELOAD", out reloadImg, null);
-        sprintRT = Button("Sprint", c, BR, new Vector2(-210f, 520f), 130f, "SPRINT", out sprintImg, null);
-        adsRT = Button("Ads", c, BR, new Vector2(-470f, 560f), 140f, "AIM", out adsImg, null);
-        dashRT = Button("Dash", c, BR, new Vector2(-710f, 160f), 130f, "DASH", out dashImg, null);
-        deadEyeRT = Button("DeadEye", c, BR, new Vector2(-720f, 380f), 170f, "DEAD EYE", out deadEyeImg, t => deadEyeLabel = t);
+        MakePad("fire", new Color(1f, 0.3f, 0.25f));
+        MakePad("jump", new Color(0.8f, 0.9f, 1f));
+        MakePad("reload", new Color(0.8f, 0.9f, 1f));
+        MakePad("sprint", new Color(0.4f, 0.8f, 1f));
+        MakePad("ads", new Color(0.4f, 0.8f, 1f));
+        MakePad("dash", new Color(0.45f, 0.9f, 1f));
+        MakePad("deadeye", new Color(1f, 0.72f, 0.2f));
+        MakePad("pause", Color.white);
 
         // ---- crosshair
         for (int i = 0; i < 4; i++)
         {
-            var rt = MakeRT("Cross" + i, c, MID, Vector2.zero, i < 2 ? new Vector2(20f, 4f) : new Vector2(4f, 20f));
+            var rt = MakeRT("Cross" + i, h, MID, Vector2.zero, i < 2 ? new Vector2(20f, 4f) : new Vector2(4f, 20f));
             crossImgs[i] = Img(rt, circle, new Color(1f, 1f, 1f, 0.9f));
             crossBars[i] = rt;
         }
-        var dot = MakeRT("CrossDot", c, MID, Vector2.zero, new Vector2(5f, 5f));
+        var dot = MakeRT("CrossDot", h, MID, Vector2.zero, new Vector2(5f, 5f));
         dotImg = Img(dot, circle, new Color(1f, 1f, 1f, 0.9f));
 
         // ---- hit marker (4 diagonal ticks)
@@ -172,29 +195,29 @@ public class TouchControls : MonoBehaviour
         {
             float ang = 45f + 90f * i;
             Vector2 dir = new Vector2(Mathf.Cos(ang * Mathf.Deg2Rad), Mathf.Sin(ang * Mathf.Deg2Rad));
-            var rt = MakeRT("Hit" + i, c, MID, dir * 24f, new Vector2(16f, 4f));
+            var rt = MakeRT("Hit" + i, h, MID, dir * 24f, new Vector2(16f, 4f));
             rt.localRotation = Quaternion.Euler(0f, 0f, ang);
             hitBars[i] = Img(rt, circle, new Color(1f, 1f, 1f, 0f));
         }
 
-        // ---- text
-        ammoText = Label("Ammo", c, TR, new Vector2(-60f, -70f), new Vector2(520f, 130f), 54, TextAnchor.UpperRight);
-        scoreText = Label("Score", c, TR, new Vector2(-60f, -200f), new Vector2(620f, 120f), 34, TextAnchor.UpperRight);
-        fpsText = Label("Fps", c, TL, new Vector2(40f, -30f), new Vector2(300f, 50f), 26, TextAnchor.UpperLeft);
+        // ---- text (ammo/score sit below the pause button)
+        ammoText = Label("Ammo", h, TR, new Vector2(-60f, -140f), new Vector2(520f, 130f), 54, TextAnchor.UpperRight);
+        scoreText = Label("Score", h, TR, new Vector2(-60f, -270f), new Vector2(620f, 120f), 34, TextAnchor.UpperRight);
+        fpsText = Label("Fps", h, TL, new Vector2(40f, -30f), new Vector2(300f, 50f), 26, TextAnchor.UpperLeft);
         fpsText.color = new Color(1f, 1f, 1f, 0.55f);
 
-        objectiveText = Label("Objective", c, new Vector2(0.5f, 1f), new Vector2(0f, -34f), new Vector2(1100f, 60f), 34, TextAnchor.UpperCenter);
+        objectiveText = Label("Objective", h, new Vector2(0.5f, 1f), new Vector2(0f, -34f), new Vector2(1100f, 60f), 34, TextAnchor.UpperCenter);
         objectiveText.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
         objectiveText.color = new Color(1f, 1f, 1f, 0.9f);
 
-        bannerText = Label("Banner", c, MID, new Vector2(0f, 250f), new Vector2(1500f, 140f), 82, TextAnchor.MiddleCenter);
+        bannerText = Label("Banner", h, MID, new Vector2(0f, 250f), new Vector2(1500f, 140f), 82, TextAnchor.MiddleCenter);
         bannerText.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
         bannerText.fontStyle = FontStyle.Bold;
-        popupText = Label("Popup", c, MID, new Vector2(0f, -190f), new Vector2(1200f, 80f), 42, TextAnchor.MiddleCenter);
+        popupText = Label("Popup", h, MID, new Vector2(0f, -190f), new Vector2(1200f, 80f), 42, TextAnchor.MiddleCenter);
         popupText.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
         popupText.fontStyle = FontStyle.Bold;
 
-        // ---- title / death / results overlay (top-most)
+        // ---- death overlay (top-most)
         ovBg = Img(Full("Overlay", c), white, new Color(0f, 0f, 0f, 0.75f));
         ovTitle = Label("OvTitle", c, MID, new Vector2(0f, 170f), new Vector2(1700f, 220f), 150, TextAnchor.MiddleCenter);
         ovSub = Label("OvSub", c, MID, new Vector2(0f, 40f), new Vector2(1500f, 80f), 46, TextAnchor.MiddleCenter);
@@ -207,10 +230,55 @@ public class TouchControls : MonoBehaviour
             t.fontStyle = FontStyle.Bold;
         }
         ovBody.fontStyle = FontStyle.Normal;
-        ShowOverlay("", "", "", "", new Color(0f, 0f, 0f, 0f));
         overlayOn = false;
         SetOverlayVisible(false);
+
+        ApplyLayout();
+        gameObject.AddComponent<MenuSystem>();
     }
+
+    Pad MakePad(string id, Color accent)
+    {
+        var s = GameSettings.Get(id);
+        var rt = MakeRT(id, controlsRT, GameSettings.AnchorVec(s.Anchor), s.Pos, new Vector2(s.Size, s.Size));
+        rt.localScale = Vector3.one * s.Scale;
+        var p = new Pad { S = s, RT = rt, Accent = accent };
+        UiKit.BuildPad(rt, id, false, out p.Fill, out p.Rim, out p.Icon);
+        if (id == "dash" || id == "deadeye")
+        {
+            p.Meter = Img(Full("Meter", rt), UiKit.RingThick, accent);
+            p.Meter.type = Image.Type.Filled;
+            p.Meter.fillMethod = Image.FillMethod.Radial360;
+            p.Meter.fillOrigin = 2;
+            p.Meter.fillClockwise = true;
+            p.Meter.fillAmount = 1f;
+        }
+        if (id == "deadeye")
+            deadEyeLabel = UiKit.Txt(rt, "Caption", "", 30, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0f, s.Size * 0.5f + 28f), new Vector2(320f, 40f));
+        pads[id] = p;
+        return p;
+    }
+
+    // re-reads the saved layout + settings (called after the player edits them)
+    public void ApplyLayout()
+    {
+        foreach (var kv in pads)
+        {
+            var s = GameSettings.Get(kv.Key);
+            kv.Value.RT.anchoredPosition = s.Pos;
+            kv.Value.RT.localScale = Vector3.one * s.Scale;
+        }
+        var js = GameSettings.Get("joy");
+        joyIdle = js.Pos;
+        joyBase.sizeDelta = new Vector2(js.Size, js.Size);
+        joyBase.localScale = Vector3.one * js.Scale;
+        joyKnob.sizeDelta = new Vector2(js.Size * 0.43f, js.Size * 0.43f);
+        joyKnob.localScale = Vector3.one * js.Scale;
+        controlsGroup.alpha = GameSettings.Opacity;
+        fpsText.gameObject.SetActive(GameSettings.ShowFps);
+    }
+
+    public void SetHudVisible(bool on) { hudRT.gameObject.SetActive(on); }
 
     RectTransform MakeRT(string name, Transform parent, Vector2 anchor, Vector2 pos, Vector2 size)
     {
@@ -254,10 +322,11 @@ public class TouchControls : MonoBehaviour
         return rt;
     }
 
-    Image Img(RectTransform rt, Sprite s, Color col)
+    Image Img(RectTransform rt, Sprite s, Color col, bool sliced = false)
     {
         var img = rt.gameObject.AddComponent<Image>();
         img.sprite = s; img.color = col; img.raycastTarget = false;
+        if (sliced) img.type = Image.Type.Sliced;
         return img;
     }
 
@@ -276,62 +345,6 @@ public class TouchControls : MonoBehaviour
         sh.effectColor = new Color(0f, 0f, 0f, 0.6f);
         sh.effectDistance = new Vector2(2f, -2f);
         return t;
-    }
-
-    RectTransform Button(string name, Transform parent, Vector2 anchor, Vector2 pos, float size, string label, out Image img, System.Action<Text> labelOut)
-    {
-        var rt = MakeRT(name, parent, anchor, pos, new Vector2(size, size));
-        img = Img(rt, circle, new Color(1f, 1f, 1f, 0.25f));
-        var tr = MakeRT(name + "Label", rt, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(size, size * 0.4f));
-        var t = tr.gameObject.AddComponent<Text>();
-        float k = label.Length > 6 ? 0.15f : 0.2f;
-        t.font = font; t.fontSize = Mathf.RoundToInt(size * k); t.alignment = TextAnchor.MiddleCenter;
-        t.color = new Color(1f, 1f, 1f, 0.9f); t.text = label; t.raycastTarget = false;
-        t.horizontalOverflow = HorizontalWrapMode.Overflow;
-        t.verticalOverflow = VerticalWrapMode.Overflow;
-        if (labelOut != null) labelOut(t);
-        return rt;
-    }
-
-    static Sprite MakeCircle(int size, float innerFrac)
-    {
-        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        float r = size / 2f;
-        float inner = r * innerFrac;
-        for (int y = 0; y < size; y++)
-        {
-            for (int x = 0; x < size; x++)
-            {
-                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(r, r));
-                float a = Mathf.Clamp01(r - d);
-                if (innerFrac > 0f) a *= Mathf.Clamp01(d - inner);
-                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-            }
-        }
-        tex.Apply();
-        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
-    }
-
-    // white with alpha rising towards the screen edges
-    static Sprite MakeVignette(int size)
-    {
-        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        float r = size / 2f;
-        for (int y = 0; y < size; y++)
-        {
-            for (int x = 0; x < size; x++)
-            {
-                float dx = (x + 0.5f - r) / r, dy = (y + 0.5f - r) / r;
-                float d = Mathf.Sqrt(dx * dx + dy * dy) / 1.2f;
-                float a = Mathf.Clamp01((d - 0.35f) / 0.65f);
-                a = a * a;
-                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-            }
-        }
-        tex.Apply();
-        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
     }
 
     // ---------------------------------------------------------------- public HUD api
@@ -438,15 +451,29 @@ public class TouchControls : MonoBehaviour
 
     Role Classify(Vector2 p)
     {
-        if (Hit(fireRT, p)) return Role.Fire;
-        if (Hit(deadEyeRT, p)) return Role.DeadEye;
-        if (Hit(jumpRT, p)) return Role.Jump;
-        if (Hit(reloadRT, p)) return Role.Reload;
-        if (Hit(dashRT, p)) return Role.Dash;
-        if (Hit(sprintRT, p)) return Role.Sprint;
-        if (Hit(adsRT, p)) return Role.Ads;
+        if (Hit(pads["pause"].RT, p)) return Role.Pause;
+        if (Hit(pads["fire"].RT, p)) return Role.Fire;
+        if (Hit(pads["deadeye"].RT, p)) return Role.DeadEye;
+        if (Hit(pads["jump"].RT, p)) return Role.Jump;
+        if (Hit(pads["reload"].RT, p)) return Role.Reload;
+        if (Hit(pads["dash"].RT, p)) return Role.Dash;
+        if (Hit(pads["sprint"].RT, p)) return Role.Sprint;
+        if (Hit(pads["ads"].RT, p)) return Role.Ads;
         if (p.x < Screen.width * 0.42f && joyId == -1) return Role.Joystick;
         return Role.Look;
+    }
+
+    void SetPad(string id, bool down, bool on)
+    {
+        Pad p;
+        if (!pads.TryGetValue(id, out p)) return;
+        Color a = p.Accent;
+        if (on) p.Fill.color = new Color(a.r * 0.5f, a.g * 0.5f, a.b * 0.5f, 0.62f);
+        else if (down) p.Fill.color = new Color(a.r * 0.45f, a.g * 0.45f, a.b * 0.45f, 0.6f);
+        else p.Fill.color = new Color(0f, 0f, 0f, 0.42f);
+        p.Rim.color = (on || down) ? new Color(a.r, a.g, a.b, 1f) : new Color(1f, 1f, 1f, 0.72f);
+        p.Icon.color = (on || down) ? Color.white : new Color(1f, 1f, 1f, 0.9f);
+        p.RT.localScale = Vector3.one * p.S.Scale * (down ? 0.92f : 1f);
     }
 
     void Update()
@@ -456,7 +483,8 @@ public class TouchControls : MonoBehaviour
         Move = Vector2.zero; LookPixels = Vector2.zero; FireHeld = false;
         TapThisFrame = false;
         bool joyActive = false, jumpDown = false, reloadDown = false, dashDown = false, deDown = false;
-        float joyRadius = Screen.height * 0.12f;
+        float joyScale = GameSettings.Get("joy").Scale;
+        float joyRadius = Screen.height * 0.12f * joyScale;
         Vector2 knobScreen = Vector2.zero;
 
         if (Input.touchCount == 0) { roles.Clear(); joyId = -1; }
@@ -481,6 +509,7 @@ public class TouchControls : MonoBehaviour
                 else if (nr == Role.Fire) firePressQueued = true;
                 else if (nr == Role.Sprint) { sprintToggle = !sprintToggle; if (sprintToggle) AdsOn = false; }
                 else if (nr == Role.Ads) AdsOn = !AdsOn;
+                else if (nr == Role.Pause) { if (GameManager.I != null) GameManager.I.Pause(); }
             }
             else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
             {
@@ -523,32 +552,49 @@ public class TouchControls : MonoBehaviour
         SprintHeld = sprintToggle && Move.sqrMagnitude > 0.04f;
         if (SprintHeld) AdsOn = false;
 
-        // ---- joystick + buttons
+        // ---- joystick
         if (joyActive)
         {
             joyBase.anchoredPosition = joyCenter / sf;
             joyKnob.anchoredPosition = knobScreen / sf;
-            joyBaseImg.color = new Color(1f, 1f, 1f, 0.35f);
-            joyKnobImg.color = new Color(1f, 1f, 1f, 0.55f);
+            joyBaseImg.color = new Color(1f, 1f, 1f, 0.5f);
+            joyFillImg.color = new Color(0f, 0f, 0f, 0.35f);
+            joyKnobImg.color = new Color(1f, 1f, 1f, 0.6f);
         }
         else
         {
             joyBase.anchoredPosition = joyIdle;
             joyKnob.anchoredPosition = joyIdle;
-            joyBaseImg.color = new Color(1f, 1f, 1f, 0.18f);
-            joyKnobImg.color = new Color(1f, 1f, 1f, 0.18f);
+            joyBaseImg.color = new Color(1f, 1f, 1f, 0.28f);
+            joyFillImg.color = new Color(0f, 0f, 0f, 0.22f);
+            joyKnobImg.color = new Color(1f, 1f, 1f, 0.3f);
         }
-        fireImg.color = new Color(1f, 0.35f, 0.3f, FireHeld ? 0.6f : 0.3f);
-        jumpImg.color = new Color(1f, 1f, 1f, jumpDown ? 0.55f : 0.25f);
-        reloadImg.color = new Color(1f, 1f, 1f, reloadDown ? 0.55f : 0.25f);
-        sprintImg.color = sprintToggle ? new Color(0.4f, 0.8f, 1f, 0.6f) : new Color(1f, 1f, 1f, 0.25f);
-        adsImg.color = AdsOn ? new Color(0.4f, 0.8f, 1f, 0.6f) : new Color(1f, 1f, 1f, 0.25f);
-        dashImg.color = new Color(0.45f, 0.9f, 1f, dashDown ? 0.65f : Mathf.Lerp(0.1f, 0.4f, dashReady));
 
-        float deReady = deMeter >= 0.15f ? 1f : 0f;
-        float dePulse = deActive ? 0.55f + 0.2f * Mathf.Sin(Time.unscaledTime * 8f) : Mathf.Lerp(0.12f, 0.45f, deReady);
-        deadEyeImg.color = new Color(1f, 0.72f, 0.2f, deDown ? 0.7f : dePulse);
-        deadEyeLabel.text = deActive ? (deMarks > 0 ? "EXECUTE" : "CANCEL") : "DEAD EYE";
+        // ---- buttons
+        SetPad("fire", FireHeld, false);
+        SetPad("jump", jumpDown, false);
+        SetPad("reload", reloadDown, false);
+        SetPad("sprint", false, sprintToggle);
+        SetPad("ads", false, AdsOn);
+        SetPad("dash", dashDown, false);
+        SetPad("deadeye", deDown, deActive);
+        SetPad("pause", false, false);
+
+        if (!FireHeld) pads["fire"].Rim.color = new Color(1f, 0.35f, 0.3f, 0.95f);
+
+        var dash = pads["dash"];
+        dash.Meter.fillAmount = dashReady;
+        dash.Meter.color = new Color(0.45f, 0.9f, 1f, dashReady >= 1f ? 0.95f : 0.55f);
+        dash.Icon.color = new Color(1f, 1f, 1f, dashReady >= 1f ? 0.95f : 0.45f);
+
+        var de = pads["deadeye"];
+        bool deReady = deMeter >= 0.15f;
+        de.Meter.fillAmount = deMeter;
+        float dePulse = deActive ? 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 10f) : (deReady ? 0.95f : 0.6f);
+        de.Meter.color = new Color(1f, 0.72f, 0.2f, dePulse);
+        de.Icon.color = new Color(1f, 1f, 1f, (deReady || deActive) ? 0.95f : 0.45f);
+        if (!deDown && !deActive) de.Rim.color = deReady ? new Color(1f, 0.72f, 0.2f, 0.95f) : new Color(1f, 1f, 1f, 0.5f);
+        deadEyeLabel.text = deActive ? (deMarks > 0 ? "EXECUTE" : "CANCEL") : "";
 
         // ---- crosshair
         spreadCur = Mathf.Lerp(spreadCur, spreadTarget, rdt * 14f);
@@ -566,9 +612,10 @@ public class TouchControls : MonoBehaviour
         for (int i = 0; i < 4; i++) hitBars[i].color = hc;
 
         // ---- health / dead eye bars
-        hpFillRT.anchorMax = new Vector2(hpFrac, 1f);
+        hpFillRT.anchorMax = new Vector2(Mathf.Max(0.02f, hpFrac), 1f);
         hpFill.color = Color.Lerp(new Color(1f, 0.2f, 0.15f, 0.95f), new Color(0.3f, 1f, 0.5f, 0.95f), Mathf.Clamp01(hpFrac * 1.4f));
-        deFillRT.anchorMax = new Vector2(deMeter, 1f);
+        hpLabel.text = Mathf.CeilToInt(hpFrac * 100f).ToString();
+        deFillRT.anchorMax = new Vector2(Mathf.Max(0.02f, deMeter), 1f);
         float glow = deActive ? 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 10f) : 0.95f;
         deFill.color = new Color(1f, deActive ? 0.85f : 0.72f, deActive ? 0.4f : 0.2f, glow);
 
@@ -602,7 +649,10 @@ public class TouchControls : MonoBehaviour
 
         if (overlayOn) ovTap.color = new Color(1f, 1f, 1f, 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 4f));
 
-        frames++; fpsTimer += Time.unscaledDeltaTime;
-        if (fpsTimer >= 0.5f) { fpsText.text = Mathf.RoundToInt(frames / fpsTimer) + " FPS"; frames = 0; fpsTimer = 0f; }
+        if (GameSettings.ShowFps)
+        {
+            frames++; fpsTimer += Time.unscaledDeltaTime;
+            if (fpsTimer >= 0.5f) { fpsText.text = Mathf.RoundToInt(frames / fpsTimer) + " FPS"; frames = 0; fpsTimer = 0f; }
+        }
     }
 }
