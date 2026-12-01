@@ -5,6 +5,7 @@ name: 2 - Build Android APK
 # release tagged v<version>, then bumps version.txt (0.1.0 -> 0.1.1) and commits it. The bump only happens
 # after the release is published, so failed builds never change the version.
 # App icon: upload a square PNG named icon.png to the repo root.
+# Signing: run "3 - Generate Android signing key" once so every APK is signed with the same key.
 on:
   workflow_dispatch:
 
@@ -54,6 +55,13 @@ jobs:
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "Building version $VER"
 
+      - name: Show signing key fingerprint
+        if: hashFiles('signing/hairtrigger.keystore') != ''
+        continue-on-error: true
+        env:
+          STOREPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: keytool -list -v -keystore signing/hairtrigger.keystore -storepass:env STOREPASS -alias hairtrigger | grep -E "SHA256|Valid"
+
       - name: Compute cache keys
         id: keys
         run: echo "lib=Library-v2-Android-${{ hashFiles('Packages/manifest.json', 'ProjectSettings/ProjectVersion.txt', 'tools/asset_sources.txt') }}" >> "$GITHUB_OUTPUT"
@@ -100,6 +108,10 @@ jobs:
           buildMethod: BuildScript.BuildAndroid
           buildName: game
           androidExportType: androidPackage
+          androidKeystoreName: signing/hairtrigger.keystore
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          androidKeyaliasName: hairtrigger
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           versioning: None
           allowDirtyBuild: true
 
