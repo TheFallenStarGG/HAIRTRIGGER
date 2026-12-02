@@ -29,7 +29,6 @@ public static class ProcTex
         return tex;
     }
 
-    // Night-skyline facade: dark wall with a grid of windows, some of them lit. Used on distant towers (unlit material).
     public static Texture2D Windows(int size, int seed)
     {
         var tex = new Texture2D(size, size, TextureFormat.RGBA32, true, false);

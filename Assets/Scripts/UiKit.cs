@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Shared UI look: generated sprites (no art files needed), icons drawn in code, and small widget builders.
 public static class UiKit
 {
     public static readonly Color Accent = new Color(1f, 0.69f, 0.13f, 1f);
@@ -30,7 +29,6 @@ public static class UiKit
     public static Sprite RRect(int r) { return Rounded(r, false, 0f); }
     public static Sprite RRectOutline(int r, float w) { return Rounded(r, true, w); }
 
-    // ------------------------------------------------------------ sprites
     static Sprite Finish(Color32[] px, int w, int h, Vector4 border, bool sliced)
     {
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
@@ -74,7 +72,6 @@ public static class UiKit
         return Finish(px, size, size, Vector4.zero, false);
     }
 
-    // rounded rectangle, 9-sliced so it stretches to any size
     static Sprite Rounded(int r, bool outline, float w)
     {
         string key = (outline ? "o" : "f") + r + "_" + w;
@@ -98,8 +95,7 @@ public static class UiKit
         return s;
     }
 
-    // ------------------------------------------------------------ icons (drawn with distance functions)
-    const float PX = 64f;   // 128px icon spans -1..1
+    const float PX = 64f;
     static float Cov(float d, float w) { return Mathf.Clamp01((w - d) * PX + 0.5f); }
     static float Seg(Vector2 p, Vector2 a, Vector2 b)
     {
@@ -180,7 +176,7 @@ public static class UiKit
     {
         float ang = Mathf.Atan2(p.y, p.x) * Mathf.Rad2Deg;
         float a = (ang > 20f && ang < 75f) ? 0f : RingC(p, 0.5f, 0.09f);
-        Vector2 t = V(-Mathf.Sin(20f * Mathf.Deg2Rad), Mathf.Cos(20f * Mathf.Deg2Rad));   // direction of travel at the open end
+        Vector2 t = V(-Mathf.Sin(20f * Mathf.Deg2Rad), Mathf.Cos(20f * Mathf.Deg2Rad));
         Vector2 e = V(Mathf.Cos(20f * Mathf.Deg2Rad), Mathf.Sin(20f * Mathf.Deg2Rad)) * 0.5f;
         Vector2 tip = e + t * 0.2f;
         Vector2 w1 = tip - (Vector2)(Quaternion.Euler(0f, 0f, 38f) * (Vector3)t) * 0.28f;
@@ -207,7 +203,6 @@ public static class UiKit
         return Mathf.Max(Line(p, 0.1f, V(-0.22f, -0.38f), V(-0.22f, 0.38f)), Line(p, 0.1f, V(0.22f, -0.38f), V(0.22f, 0.38f)));
     }
 
-    // ------------------------------------------------------------ widget builders
     public static RectTransform RT(string name, Transform parent, Vector2 anchor, Vector2 pos, Vector2 size)
     {
         var go = new GameObject(name, typeof(RectTransform));
@@ -287,7 +282,7 @@ public static class UiKit
     public static Slider Sld(Transform parent, Vector2 pos, float width, float min, float max, float val, Action<float> onChange)
     {
         var rt = RT("Slider", parent, Mid, pos, new Vector2(width, 60f));
-        Img(rt, White, new Color(1f, 1f, 1f, 0.003f), false, true);   // invisible, makes the whole row tappable
+        Img(rt, White, new Color(1f, 1f, 1f, 0.003f), false, true);
         var track = RT("Track", rt, Mid, Vector2.zero, new Vector2(width, 14f));
         Img(track, RRect(7), new Color(1f, 1f, 1f, 0.14f), true);
         var fillArea = RT("FillArea", rt, Mid, Vector2.zero, new Vector2(width - 36f, 14f));
@@ -308,7 +303,6 @@ public static class UiKit
         return s;
     }
 
-    // round touch button: dark disc, bright rim, icon
     public static void BuildPad(RectTransform root, string id, bool raycast, out Image fill, out Image rim, out Image icon)
     {
         fill = Img(Stretch("Fill", root), Disc, new Color(0f, 0f, 0f, 0.42f), false, raycast);

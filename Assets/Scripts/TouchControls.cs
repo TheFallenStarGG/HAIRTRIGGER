@@ -2,13 +2,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Builds the whole touch HUD in code and turns multi-touch input into game input.
-//   left side of the screen  -> floating move stick
-//   right side               -> free look (drag)
-//   buttons                  -> FIRE (hold), JUMP, RELOAD, SPRINT (toggle), AIM (toggle), DASH, DEAD EYE, PAUSE
-// Button positions/sizes come from GameSettings (editable in Settings -> Edit touch layout).
-// Also owns every piece of HUD feedback: health, Dead Eye meter, score/combo, banners, marks, threat arrows,
-// damage flashes and the death overlay. Menus live in MenuSystem.
 [DefaultExecutionOrder(-100)]
 public class TouchControls : MonoBehaviour
 {
@@ -18,7 +11,7 @@ public class TouchControls : MonoBehaviour
     public static bool FireHeld { get; private set; }
     public static bool SprintHeld { get; private set; }
     public static bool AdsOn { get; private set; }
-    public static bool InputBlocked;          // menus / death / results: gameplay input ignored
+    public static bool InputBlocked;
     public static bool TapThisFrame { get; private set; }
 
     static bool jumpQueued, reloadQueued, dashQueued, deadEyeQueued, firePressQueued;
@@ -45,7 +38,7 @@ public class TouchControls : MonoBehaviour
     readonly Dictionary<int, Role> roles = new Dictionary<int, Role>();
     readonly Dictionary<string, Pad> pads = new Dictionary<string, Pad>();
     readonly Vector3[] corners = new Vector3[4];
-    Vector2 joyIdle;                                       // canvas units
+    Vector2 joyIdle;
     readonly RectTransform[] crossBars = new RectTransform[4];
     readonly Image[] crossImgs = new Image[4];
     readonly Image[] hitBars = new Image[4];
@@ -81,7 +74,6 @@ public class TouchControls : MonoBehaviour
     float bannerT, bannerDur, popupT;
     Color bannerCol = Color.white, popupCol = Color.white;
 
-    // ---------------------------------------------------------------- setup
     void Awake()
     {
         I = this;
@@ -104,19 +96,15 @@ public class TouchControls : MonoBehaviour
 
         Vector2 BL = new Vector2(0f, 0f), TL = new Vector2(0f, 1f), TR = new Vector2(1f, 1f), MID = new Vector2(0.5f, 0.5f);
 
-        // ---- full-screen layers (behind everything else)
         deVig = Img(Full("DeadEyeVignette", c), vignette, new Color(1f, 0.72f, 0.3f, 0f));
         hurtVig = Img(Full("HurtVignette", c), vignette, new Color(1f, 0.05f, 0.03f, 0f));
 
-        // ---- cinematic bars for Dead Eye
         topBar = StretchBar("TopBar", c, true, 110f);
         bottomBar = StretchBar("BottomBar", c, false, 110f);
 
-        // ---- everything the player sees while playing lives under "Hud" so menus can hide it in one go
         hudRT = Full("Hud", c);
         Transform h = hudRT;
 
-        // ---- threat arrows (enemy is lining up a shot at you)
         for (int i = 0; i < MaxThreatUi; i++)
         {
             threatRT[i] = MakeRT("Threat" + i, h, MID, Vector2.zero, new Vector2(16f, 70f));
@@ -124,7 +112,6 @@ public class TouchControls : MonoBehaviour
             threatRT[i].gameObject.SetActive(false);
         }
 
-        // ---- Dead Eye marks
         for (int i = 0; i < MaxMarkUi; i++)
         {
             markRT[i] = MakeRT("Mark" + i, h, BL, Vector2.zero, new Vector2(78f, 78f));
@@ -137,7 +124,6 @@ public class TouchControls : MonoBehaviour
             markRT[i].gameObject.SetActive(false);
         }
 
-        // ---- health + dead eye bars (top left)
         var hpBg = MakeRT("HpBg", h, TL, new Vector2(40f, -92f), new Vector2(460f, 34f));
         hpBg.pivot = new Vector2(0f, 1f);
         Img(hpBg, UiKit.RRect(8), new Color(0f, 0f, 0f, 0.55f), true);
@@ -157,7 +143,6 @@ public class TouchControls : MonoBehaviour
         StretchFill(deFillRT);
         deFill = Img(deFillRT, UiKit.RRect(6), new Color(1f, 0.72f, 0.2f, 0.95f), true);
 
-        // ---- touch controls (own group so the opacity setting only affects these)
         controlsRT = Full("Controls", h);
         controlsGroup = controlsRT.gameObject.AddComponent<CanvasGroup>();
         controlsGroup.blocksRaycasts = false;
@@ -180,7 +165,6 @@ public class TouchControls : MonoBehaviour
         MakePad("deadeye", new Color(1f, 0.72f, 0.2f));
         MakePad("pause", Color.white);
 
-        // ---- crosshair
         for (int i = 0; i < 4; i++)
         {
             var rt = MakeRT("Cross" + i, h, MID, Vector2.zero, i < 2 ? new Vector2(20f, 4f) : new Vector2(4f, 20f));
@@ -190,7 +174,6 @@ public class TouchControls : MonoBehaviour
         var dot = MakeRT("CrossDot", h, MID, Vector2.zero, new Vector2(5f, 5f));
         dotImg = Img(dot, circle, new Color(1f, 1f, 1f, 0.9f));
 
-        // ---- hit marker (4 diagonal ticks)
         for (int i = 0; i < 4; i++)
         {
             float ang = 45f + 90f * i;
@@ -200,7 +183,6 @@ public class TouchControls : MonoBehaviour
             hitBars[i] = Img(rt, circle, new Color(1f, 1f, 1f, 0f));
         }
 
-        // ---- text (ammo/score sit below the pause button)
         ammoText = Label("Ammo", h, TR, new Vector2(-60f, -140f), new Vector2(520f, 130f), 54, TextAnchor.UpperRight);
         scoreText = Label("Score", h, TR, new Vector2(-60f, -270f), new Vector2(620f, 120f), 34, TextAnchor.UpperRight);
         fpsText = Label("Fps", h, TL, new Vector2(40f, -30f), new Vector2(300f, 50f), 26, TextAnchor.UpperLeft);
@@ -217,7 +199,6 @@ public class TouchControls : MonoBehaviour
         popupText.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
         popupText.fontStyle = FontStyle.Bold;
 
-        // ---- death overlay (top-most)
         ovBg = Img(Full("Overlay", c), white, new Color(0f, 0f, 0f, 0.75f));
         ovTitle = Label("OvTitle", c, MID, new Vector2(0f, 170f), new Vector2(1700f, 220f), 150, TextAnchor.MiddleCenter);
         ovSub = Label("OvSub", c, MID, new Vector2(0f, 40f), new Vector2(1500f, 80f), 46, TextAnchor.MiddleCenter);
@@ -259,7 +240,6 @@ public class TouchControls : MonoBehaviour
         return p;
     }
 
-    // re-reads the saved layout + settings (called after the player edits them)
     public void ApplyLayout()
     {
         foreach (var kv in pads)
@@ -347,7 +327,6 @@ public class TouchControls : MonoBehaviour
         return t;
     }
 
-    // ---------------------------------------------------------------- public HUD api
     public void SetAmmo(int mag, int reserve, bool reloading)
     {
         if (reloading) { ammoText.text = "<size=60>RELOADING</size>"; return; }
@@ -363,7 +342,6 @@ public class TouchControls : MonoBehaviour
 
     public void SetDeadEye(float meter, bool active, int marks) { deMeter = Mathf.Clamp01(meter); deActive = active; deMarks = marks; }
 
-    // 0..1: how far into Dead Eye the screen is (drives the tint and the cinematic bars)
     public void SetDeadEyeLook(float a) { deLook = Mathf.Clamp01(a); }
 
     public void SetDashReady(float f) { dashReady = Mathf.Clamp01(f); }
@@ -402,7 +380,6 @@ public class TouchControls : MonoBehaviour
         }
     }
 
-    // screen positions in pixels (origin bottom-left)
     public void SetMarks(Vector2[] screenPx, bool[] head, int n)
     {
         float sf = canvas.scaleFactor > 0.01f ? canvas.scaleFactor : 1f;
@@ -441,7 +418,6 @@ public class TouchControls : MonoBehaviour
         ovTap.gameObject.SetActive(on);
     }
 
-    // ---------------------------------------------------------------- input
     bool Hit(RectTransform rt, Vector2 p)
     {
         rt.GetWorldCorners(corners);
@@ -552,7 +528,6 @@ public class TouchControls : MonoBehaviour
         SprintHeld = sprintToggle && Move.sqrMagnitude > 0.04f;
         if (SprintHeld) AdsOn = false;
 
-        // ---- joystick
         if (joyActive)
         {
             joyBase.anchoredPosition = joyCenter / sf;
@@ -570,7 +545,6 @@ public class TouchControls : MonoBehaviour
             joyKnobImg.color = new Color(1f, 1f, 1f, 0.3f);
         }
 
-        // ---- buttons
         SetPad("fire", FireHeld, false);
         SetPad("jump", jumpDown, false);
         SetPad("reload", reloadDown, false);
@@ -596,7 +570,6 @@ public class TouchControls : MonoBehaviour
         if (!deDown && !deActive) de.Rim.color = deReady ? new Color(1f, 0.72f, 0.2f, 0.95f) : new Color(1f, 1f, 1f, 0.5f);
         deadEyeLabel.text = deActive ? (deMarks > 0 ? "EXECUTE" : "CANCEL") : "";
 
-        // ---- crosshair
         spreadCur = Mathf.Lerp(spreadCur, spreadTarget, rdt * 14f);
         Vector2[] dirs = { new Vector2(1f, 0f), new Vector2(-1f, 0f), new Vector2(0f, 1f), new Vector2(0f, -1f) };
         for (int i = 0; i < 4; i++) crossBars[i].anchoredPosition = dirs[i] * (14f + spreadCur);
@@ -611,7 +584,6 @@ public class TouchControls : MonoBehaviour
         Color hc = hitHead ? new Color(1f, 0.85f, 0.2f, ha) : (hitKill ? new Color(1f, 0.25f, 0.2f, ha) : new Color(1f, 1f, 1f, ha));
         for (int i = 0; i < 4; i++) hitBars[i].color = hc;
 
-        // ---- health / dead eye bars
         hpFillRT.anchorMax = new Vector2(Mathf.Max(0.02f, hpFrac), 1f);
         hpFill.color = Color.Lerp(new Color(1f, 0.2f, 0.15f, 0.95f), new Color(0.3f, 1f, 0.5f, 0.95f), Mathf.Clamp01(hpFrac * 1.4f));
         hpLabel.text = Mathf.CeilToInt(hpFrac * 100f).ToString();
@@ -619,7 +591,6 @@ public class TouchControls : MonoBehaviour
         float glow = deActive ? 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 10f) : 0.95f;
         deFill.color = new Color(1f, deActive ? 0.85f : 0.72f, deActive ? 0.4f : 0.2f, glow);
 
-        // ---- screen flashes + cinematic bars
         hurtAlpha = Mathf.MoveTowards(hurtAlpha, 0f, rdt * 1.4f);
         float low = Mathf.Clamp01((0.3f - hpFrac) / 0.3f) * (0.22f + 0.12f * Mathf.Sin(Time.unscaledTime * 6f));
         hurtVig.color = new Color(1f, 0.05f, 0.03f, Mathf.Max(hurtAlpha, low));
@@ -627,7 +598,6 @@ public class TouchControls : MonoBehaviour
         topBar.anchoredPosition = new Vector2(0f, 110f * (1f - deLook));
         bottomBar.anchoredPosition = new Vector2(0f, -110f * (1f - deLook));
 
-        // ---- banner + popup
         if (bannerT > 0f)
         {
             bannerT -= rdt;

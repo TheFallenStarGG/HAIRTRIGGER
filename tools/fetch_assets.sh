@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Downloads every pack listed in tools/asset_sources.txt into Assets/Resources/Downloaded/<name>/ (CI only, never committed).
-# Line format: name|url|fallback-url|fallback-url ...   (first URL that works wins)
-# Zips are extracted, other files are copied. A failed pack only prints a warning and the game falls back to
-# its built-in primitives for that part, so this script never fails the build.
 set -u
 SRC="tools/asset_sources.txt"
 DEST="Assets/Resources/Downloaded"
@@ -11,8 +7,6 @@ UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrom
 [ -f "$SRC" ] || { echo "No $SRC, skipping."; exit 0; }
 mkdir -p "$DEST"
 
-# Keep only what Unity can import and the game uses. Everything under Resources ends up in the APK,
-# so duplicate formats, preview renders and .blend files (which need Blender to import) are removed.
 prune() {
   local d="$1"
   if [ -n "$(find "$d" -type f -iname '*.fbx' -print -quit)" ]; then
@@ -23,7 +17,6 @@ prune() {
   find "$d" -depth -type d \( -iname 'isometric' -o -iname 'side' -o -iname 'sideview' -o -iname 'preview' \
     -o -iname 'previews' -o -iname 'samples' -o -iname 'sample' -o -iname 'screenshots' \) -exec rm -rf {} + 2>/dev/null
   find "$d" -type f \( -iname '*.url' -o -iname '*.html' -o -iname '*.pdf' -o -iname '*.mp4' -o -iname '*.gif' -o -iname '*.psd' \) -delete
-  # Unity ignores folders/files starting with '.' or ending with '~'; drop macOS junk that would only add noise
   find "$d" -name '__MACOSX' -exec rm -rf {} + 2>/dev/null
   find "$d" -name '.DS_Store' -delete 2>/dev/null
 }

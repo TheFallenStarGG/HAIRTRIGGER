@@ -1,17 +1,3 @@
-# One asset pack per line:   name|direct download URL|optional fallback URL|optional fallback URL ...
-# Lines starting with # are ignored. Each pack lands in Assets/Resources/Downloaded/<name>/ during CI
-# (never committed: it is in .gitignore). The first URL that works wins; a pack that fails to download
-# is skipped with a warning and the game keeps its built-in primitive version of that part.
-#
-# The pack NAMES below are what the game code looks for, so don't rename them:
-#   guns             -> first-person gun model + the weapons enemies carry
-#   anim-lib-1/2     -> enemy character model + idle / run / aim / hit / death animations
-#   city-roads       -> road tiles for the ground
-#   city-commercial  -> buildings around the level
-#   city-suburban    -> buildings around the level
-#   city-cars        -> parked cars used as cover in the plaza and the garage
-#
-# All of these are CC0 (public domain): no credits required.
 
 guns|https://opengameart.org/sites/default/files/ultimate_gun_pack_by_quaternius.zip
 anim-lib-1|https://opengameart.org/sites/default/files/universal_animation_librarystandard.zip

@@ -2,12 +2,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
-// LEVEL 1: DEAD STREET.
-// A gauntlet of five spaces connected by corridors, every fight sealed behind laser gates:
-//   Loading Yard -> City Plaza (balcony snipers) -> Parking Garage (flanking shotgunners, ramp snipers)
-//   -> stairwell -> Rooftop (boss, then extraction at the helipad).
-// All collision is primitives built at runtime; the downloaded city kits (roads, buildings, cars) are dressing.
-// The navmesh enemies walk on is baked at runtime from those colliders.
 public static class LevelBuilder
 {
     public static readonly Vector3 SpawnPos = new Vector3(0f, 0.05f, -6f);
@@ -17,7 +11,6 @@ public static class LevelBuilder
     public static Bounds ExtractBounds;
     public static GameObject Beacon;
 
-    // Road tiles from the kit: if the lane markings run across the street instead of along it, flip this.
     const bool RoadsAlongX = false;
 
     static Transform root, dyn;
@@ -26,7 +19,6 @@ public static class LevelBuilder
     static Material[] mContainers, mCars;
     static readonly List<float[]> carSpecs = new List<float[]>();
 
-    // ================================================================== build
     public static void Build()
     {
         root = new GameObject("Level").transform;
@@ -49,7 +41,7 @@ public static class LevelBuilder
         DressCity();
         Physics.SyncTransforms();
         BakeNavMesh();
-        BuildZones();     // gates + waves (gates are created after the bake so they never cut the navmesh)
+        BuildZones();
     }
 
     static void MakeMaterials()
@@ -87,7 +79,6 @@ public static class LevelBuilder
         };
     }
 
-    // ================================================================== primitives
     static GameObject Box(string name, Vector3 pos, Vector3 size, Material m, Vector3 euler = default(Vector3))
     {
         var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -104,7 +95,6 @@ public static class LevelBuilder
         return g;
     }
 
-    // visual only, no collider at all (the collider is removed immediately so the navmesh bake never sees it)
     static Transform Deco(PrimitiveType t, string name, Vector3 pos, Vector3 scale, Vector3 euler, Material m, Transform parent = null)
     {
         var g = GameObject.CreatePrimitive(t);
@@ -121,7 +111,6 @@ public static class LevelBuilder
         return g.transform;
     }
 
-    // a round prop: cylinder to look at, box to collide with
     static void Round(string name, Vector3 pos, float radius, float height, Material m)
     {
         Deco(PrimitiveType.Cylinder, name, pos, new Vector3(radius * 2f, height * 0.5f, radius * 2f), Vector3.zero, m);
@@ -147,7 +136,6 @@ public static class LevelBuilder
         Box(name, new Vector3((x0 + x1) * 0.5f, baseY + h * 0.5f, z), new Vector3(x1 - x0, h, thick), m);
     }
 
-    // wall across the level (along X) with a doorway in the middle
     static void GapWall(string name, float z, float x0, float x1, float gapHalf, float h, float thick, Material m, float baseY = 0f)
     {
         WallAlongX(name + "L", z, x0, -gapHalf, h, thick, m, baseY);
@@ -193,8 +181,6 @@ public static class LevelBuilder
             Deco(PrimitiveType.Cube, "Strip", new Vector3(x, y, z), new Vector3(0.12f, 0.16f, len), Vector3.zero, mWhite);
     }
 
-    // ================================================================== zone geometry
-    // ---- 1. loading yard
     static void BuildYard()
     {
         FloorRect("YardFloor", -17f, 17f, -13f, 35f, mAsphalt);
@@ -223,7 +209,6 @@ public static class LevelBuilder
         Crates(14f, 31f, 1.5f, 1);
         Crates(-15f, 32f, 1.6f, 2);
 
-        // gate frame
         Box("GatePostL", new Vector3(-4.5f, 3f, 34.5f), new Vector3(0.8f, 6f, 1.2f), mMetal);
         Box("GatePostR", new Vector3(4.5f, 3f, 34.5f), new Vector3(0.8f, 6f, 1.2f), mMetal);
         Box("GateTop", new Vector3(0f, 6.1f, 34.5f), new Vector3(10f, 0.8f, 1.2f), mMetal);
@@ -232,7 +217,6 @@ public static class LevelBuilder
         LightStrips(16f, 4.8f, 0f, 30f, 10f, 2.5f);
     }
 
-    // ---- corridors between arenas
     static void BuildCorridor(float z0, float z1, string name)
     {
         FloorRect(name + "Floor", -4.5f, 4.5f, z0 - 0.5f, z1 + 0.5f, mAsphalt);
@@ -246,7 +230,6 @@ public static class LevelBuilder
         LightStrips(4.0f, 3.4f, z0 + 3f, z1 - 2f, 6f, 2f);
     }
 
-    // ---- 2. city plaza
     static void BuildPlaza()
     {
         FloorRect("PlazaFloor", -31f, 31f, 56f, 117f, mPaving);
@@ -255,7 +238,6 @@ public static class LevelBuilder
         GapWall("PlazaS", 56.5f, -31f, 31f, 4f, 8f, 1f, mWall);
         GapWall("PlazaN", 116.5f, -31f, 31f, 4f, 8f, 1f, mWall);
 
-        // fountain
         Round("Fountain", new Vector3(0f, 0.5f, 86f), 3.6f, 1f, mConcrete);
         Deco(PrimitiveType.Cylinder, "Water", new Vector3(0f, 0.97f, 86f), new Vector3(6.2f, 0.02f, 6.2f), Vector3.zero, mWater);
         Deco(PrimitiveType.Cylinder, "Spout", new Vector3(0f, 1.8f, 86f), new Vector3(0.6f, 0.9f, 0.6f), Vector3.zero, mConcrete);
@@ -276,22 +258,18 @@ public static class LevelBuilder
         Car(-18f, 100f, 90f, 4);
         Car(17f, 104f, 0f, 2);
 
-        // stage with steps
         Box("Stage", new Vector3(0f, 0.5f, 108f), new Vector3(16f, 1f, 8f), mConcrete);
         StairsZ("StageStep", 0f, 100.4f, 1f, 4, 0.25f, 0.9f, 6f, mConcrete);
         Box("StageBack", new Vector3(0f, 3.5f, 112.6f), new Vector3(16f, 7f, 0.6f), mWall);
         Deco(PrimitiveType.Cube, "StageSign", new Vector3(0f, 5.5f, 112.25f), new Vector3(10f, 1.2f, 0.1f), Vector3.zero, mYellow);
 
-        // west balcony (snipers) - a solid block with a rail, reached by stairs from the plaza
         Box("BalconyW", new Vector3(-26.5f, 1.8f, 86f), new Vector3(7f, 3.6f, 20f), mWall);
         Box("RailW", new Vector3(-23.2f, 4.0f, 86f), new Vector3(0.3f, 0.8f, 20f), mMetal);
         StairsZ("BalconyStepW", -26.5f, 69.6f, 1f, 14, 0.25f, 0.46f, 3f, mConcrete);
-        // east balcony
         Box("BalconyE", new Vector3(26.5f, 1.8f, 98f), new Vector3(7f, 3.6f, 20f), mWall);
         Box("RailE", new Vector3(23.2f, 4.0f, 98f), new Vector3(0.3f, 0.8f, 20f), mMetal);
         StairsZ("BalconyStepE", 26.5f, 114.4f, -1f, 14, 0.25f, 0.46f, 3f, mConcrete);
 
-        // street lamps (visual)
         foreach (float lx in new[] { -20f, 20f })
             foreach (float lz in new[] { 62f, 80f, 110f })
             {
@@ -304,7 +282,6 @@ public static class LevelBuilder
         Box("GatePostR2", new Vector3(5f, 3.5f, 116.5f), new Vector3(0.8f, 7f, 1.2f), mMetal);
     }
 
-    // ---- 3. parking garage
     static void BuildGarage()
     {
         FloorRect("GarageFloor", -25f, 25f, 136f, 193f, mGarage);
@@ -317,12 +294,10 @@ public static class LevelBuilder
         foreach (float px in new[] { -16f, -8f, 8f, 16f })
             foreach (float pz in new[] { 146f, 158f, 170f, 182f })
                 Box("Pillar", new Vector3(px, 2.7f, pz), new Vector3(1.2f, 5.4f, 1.2f), mConcrete);
-        // yellow safety bands on the pillars
         foreach (float px in new[] { -16f, -8f, 8f, 16f })
             foreach (float pz in new[] { 146f, 158f, 170f, 182f })
                 Deco(PrimitiveType.Cube, "Band", new Vector3(px, 1.0f, pz), new Vector3(1.24f, 0.35f, 1.24f), Vector3.zero, mAccent);
 
-        // raised ramps for snipers in the back corners
         Box("RampNW", new Vector3(-20.75f, 0.75f, 184f), new Vector3(6.5f, 1.5f, 12f), mConcrete);
         Box("RampNE", new Vector3(20.75f, 0.75f, 184f), new Vector3(6.5f, 1.5f, 12f), mConcrete);
         StairsZ("RampStepW", -20.75f, 172f, 1f, 6, 0.25f, 1f, 3.5f, mConcrete);
@@ -342,7 +317,6 @@ public static class LevelBuilder
         Crates(0f, 150f, 1.5f, 1);
         Crates(-4f, 178f, 1.6f, 2);
 
-        // ceiling light strips + exit signs
         foreach (float sx in new[] { -16f, -8f, 0f, 8f, 16f })
             for (float sz = 145f; sz <= 190f; sz += 15f)
                 Deco(PrimitiveType.Cube, "CeilStrip", new Vector3(sx, 5.3f, sz), new Vector3(0.3f, 0.1f, 8f), Vector3.zero, mWhite);
@@ -364,7 +338,6 @@ public static class LevelBuilder
         Box("GatePostR2", new Vector3(5f, 3f, 192.5f), new Vector3(0.8f, 6f, 1.2f), mMetal);
     }
 
-    // ---- stairwell up to the roof
     static void BuildStairwell()
     {
         FloorRect("StairFloor", -4.5f, 4.5f, 192f, 205f, mAsphalt);
@@ -383,18 +356,15 @@ public static class LevelBuilder
         }
     }
 
-    // ---- 4. rooftop
     static void BuildRoof()
     {
         const float top = 6f;
         Box("RoofBody", new Vector3(0f, top * 0.5f, 256.6f), new Vector3(44f, top, 66.8f), mRoof);
-        // parapet
         WallAlongZ("ParapetW", -22.3f, 223f, 291f, 1.4f, 0.6f, mConcrete, top);
         WallAlongZ("ParapetE", 22.3f, 223f, 291f, 1.4f, 0.6f, mConcrete, top);
         WallAlongX("ParapetN", 290.7f, -22.6f, 22.6f, 1.4f, 0.6f, mConcrete, top);
         GapWall("ParapetS", 223.0f, -22.6f, 22.6f, 4f, 1.4f, 0.6f, mConcrete, top);
 
-        // machinery and cover
         Box("HVAC1", new Vector3(-12f, top + 1f, 248f), new Vector3(5f, 2f, 3f), mMetal);
         Box("HVAC2", new Vector3(12f, top + 1f, 254f), new Vector3(5f, 2f, 3f), mMetal);
         Box("HVAC3", new Vector3(-14f, top + 1.1f, 272f), new Vector3(6f, 2.2f, 3f), mMetal);
@@ -410,7 +380,6 @@ public static class LevelBuilder
         LowWall(-8f, 262f, 40f, 4.5f, top);
         LowWall(9f, 264f, -40f, 4.5f, top);
 
-        // helipad
         Deco(PrimitiveType.Cylinder, "PadRing", new Vector3(0f, top + 0.03f, 278f), new Vector3(17f, 0.02f, 17f), Vector3.zero, mYellow);
         Deco(PrimitiveType.Cylinder, "Pad", new Vector3(0f, top + 0.05f, 278f), new Vector3(15f, 0.02f, 15f), Vector3.zero, mAsphalt);
         Deco(PrimitiveType.Cube, "HBarL", new Vector3(-2f, top + 0.08f, 278f), new Vector3(0.7f, 0.02f, 6f), Vector3.zero, mWhite);
@@ -424,7 +393,6 @@ public static class LevelBuilder
         LightStrips(-21.8f, top + 1.0f, 230f, 286f, 14f, 1.4f);
         LightStrips(21.8f, top + 1.0f, 230f, 286f, 14f, 1.4f);
 
-        // extraction beacon: only switched on once the boss is down
         Beacon = new GameObject("Beacon");
         Beacon.transform.SetParent(dyn, false);
         Beacon.transform.position = new Vector3(0f, top, 278f);
@@ -433,7 +401,6 @@ public static class LevelBuilder
         ExtractBounds = new Bounds(new Vector3(0f, top + 2f, 278f), new Vector3(12f, 6f, 12f));
     }
 
-    // ---- far skyline so the level reads as a real city (unlit, lit windows, lost in the fog)
     static void BuildSkyline()
     {
         var rng = new System.Random(11);
@@ -459,11 +426,9 @@ public static class LevelBuilder
                 Deco(PrimitiveType.Cube, "Tower", new Vector3(x, h * 0.5f, z), new Vector3(18f, h, 18f), Vector3.zero, m, sky);
             }
         }
-        // ground far below the level so there is no void
         Deco(PrimitiveType.Cube, "FarGround", new Vector3(0f, -1.05f, 150f), new Vector3(500f, 2f, 700f), Vector3.zero, mAsphalt, sky);
     }
 
-    // ================================================================== cars (after static batching)
     static void PlaceCars()
     {
         var carRoot = new GameObject("Cars").transform;
@@ -507,7 +472,6 @@ public static class LevelBuilder
         }
     }
 
-    // ================================================================== downloaded city dressing (visual only)
     static void DressCity()
     {
         try
@@ -520,7 +484,6 @@ public static class LevelBuilder
 
             var city = new GameObject("City").transform;
 
-            // kit scale: one road tile is 8 m wide; buildings from the same kits share that scale
             const float tile = 8f;
             float scale = 1f;
             GameObject reference = roadPrefab != null ? roadPrefab : buildings[0];
@@ -542,7 +505,6 @@ public static class LevelBuilder
             if (buildings.Count > 0)
             {
                 var rng = new System.Random(7);
-                // each flank: x edge of the arena wall, z range
                 float[][] flanks =
                 {
                     new[] { 17f, -13f, 35f }, new[] { 5f, 35f, 56f }, new[] { 31f, 56f, 117f },
@@ -576,7 +538,6 @@ public static class LevelBuilder
             }
     }
 
-    // buildings lined up behind an arena wall, facing the arena. side -1 = west (-X), +1 = east (+X)
     static void FlankRow(Transform city, List<GameObject> list, System.Random rng, float scale, float side, float edge, float from, float to)
     {
         float cursor = from;
@@ -601,7 +562,6 @@ public static class LevelBuilder
         }
     }
 
-    // buildings across the far ends. dirSign +1 faces -Z (north end), -1 faces +Z (south end)
     static void EndRow(Transform city, List<GameObject> list, System.Random rng, float scale, float zEdge, float dirSign, float from, float to)
     {
         float cursor = from;
@@ -625,7 +585,6 @@ public static class LevelBuilder
         }
     }
 
-    // ================================================================== navmesh
     static void BakeNavMesh()
     {
         try
@@ -652,8 +611,6 @@ public static class LevelBuilder
         }
     }
 
-    // ================================================================== gates, zones, waves
-    // A laser gate: a trigger-free blocker with glowing bars. Created closed or open by the caller.
     static GameObject MakeGate(string name, Vector3 center, float width, float height, bool alongX, bool active)
     {
         var g = new GameObject(name);
@@ -684,7 +641,6 @@ public static class LevelBuilder
         Zones = new List<LevelZone>();
         const EnemyType G = EnemyType.Grunt, S = EnemyType.Shotgunner, N = EnemyType.Sniper, H = EnemyType.Heavy, B = EnemyType.Boss;
 
-        // ---- A: loading yard
         var a = new LevelZone { Id = 0, Name = "LOADING YARD" };
         a.Trigger = new Bounds(new Vector3(0f, 2f, 22f), new Vector3(30f, 6f, 24f));
         a.CheckpointPos = new Vector3(0f, 0.05f, 6f);
@@ -697,7 +653,6 @@ public static class LevelBuilder
         a.Waves.Add(aw2);
         Zones.Add(a);
 
-        // ---- B: city plaza
         var b = new LevelZone { Id = 1, Name = "CITY PLAZA" };
         b.Trigger = new Bounds(new Vector3(0f, 3f, 62f), new Vector3(10f, 8f, 10f));
         b.CheckpointPos = new Vector3(0f, 0.05f, 60f);
@@ -714,7 +669,6 @@ public static class LevelBuilder
         b.Waves.Add(bw3);
         Zones.Add(b);
 
-        // ---- C: parking garage
         var c = new LevelZone { Id = 2, Name = "PARKING GARAGE" };
         c.Trigger = new Bounds(new Vector3(0f, 2.5f, 142f), new Vector3(10f, 6f, 10f));
         c.CheckpointPos = new Vector3(0f, 0.05f, 140f);
@@ -731,7 +685,6 @@ public static class LevelBuilder
         c.Waves.Add(cw3);
         Zones.Add(c);
 
-        // ---- D: rooftop boss
         var d = new LevelZone { Id = 3, Name = "THE WARDEN", IsFinal = true, Objective = "TAKE DOWN THE WARDEN" };
         d.Trigger = new Bounds(new Vector3(0f, 8.5f, 232f), new Vector3(30f, 6f, 14f));
         d.CheckpointPos = new Vector3(0f, 6.05f, 229f);
@@ -746,7 +699,6 @@ public static class LevelBuilder
         Zones.Add(d);
     }
 
-    // ================================================================== pickups placed in the level
     public static void SpawnPickups()
     {
         Pickup.Create(PickupType.Ammo, new Vector3(-13f, 0f, -9f));

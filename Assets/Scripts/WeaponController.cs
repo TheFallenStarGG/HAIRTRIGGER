@@ -1,14 +1,6 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// -------------------------------------------------------------------------------------------------------------
-// A pose for one hand, described relative to the thing it holds. The hand wraps around a cross-section:
-//   C  centre of the held section          W  long axis of the held object (fingers line up along it)
-//   U  direction the fingers wrap towards  V  from the palm towards the object
-//   HU / HV  half size of the object along U / V
-//   Open  0 = closed round the object, 1 = fingers spread (used while reaching)
-//   IndexSign  +1 index finger at the -W end, -1 at the +W end
-// -------------------------------------------------------------------------------------------------------------
 public struct HandPose
 {
     public Vector3 C, U, V, W;
@@ -34,14 +26,12 @@ public struct HandPose
     }
 }
 
-// A glove built from capsules that is laid onto the surface of whatever the HandPose describes, so the fingers
-// really sit on the gun instead of floating near it.
 public class HandWrap
 {
     readonly Transform root, palm;
     readonly Transform[] fing = new Transform[12];
     readonly Transform[] thumb = new Transform[2];
-    public Vector3 Wrist { get; private set; }     // world space
+    public Vector3 Wrist { get; private set; }
 
     const float Glove = 0.010f;
     const float FingerR = 0.0085f;
@@ -93,7 +83,6 @@ public class HandWrap
 
             if (i == 0 && p.UseTrigger)
             {
-                // index finger lies along the frame and rests on the trigger; pulling it moves the tip back
                 Vector3 trig = p.Trigger - U * (0.005f * p.Pull);
                 P1 = Vector3.Lerp(P0, trig, 0.40f) - V * 0.004f;
                 P2 = Vector3.Lerp(P0, trig, 0.75f);
@@ -114,7 +103,6 @@ public class HandWrap
             Limb(fing[i * 3 + 2], P2, P3, FingerR * 0.92f);
         }
 
-        // thumb wraps the opposite side from the fingers
         float aT = p.IndexSign * (-1.5f * sp - 0.012f);
         Vector3 AT = C + W * aT;
         Vector3 T0 = AT + U * (-hu * 0.30f) + V * (-S);
@@ -130,7 +118,6 @@ public class HandWrap
         Limb(thumb[0], T0, T1, 0.0095f);
         Limb(thumb[1], T1, T2, 0.0090f);
 
-        // palm sits on the palm side, behind the knuckles
         Vector3 palmC = C + U * (-hu * 0.25f - 0.040f) + V * (-(hv + 0.016f));
         palm.localPosition = root.InverseTransformPoint(palmC);
         palm.localRotation = Quaternion.Inverse(root.rotation) * Quaternion.LookRotation(U, V);
@@ -138,11 +125,6 @@ public class HandWrap
     }
 }
 
-// -------------------------------------------------------------------------------------------------------------
-// AK rifle viewmodel using the downloaded gun model. Spring-driven animation (recoil, sway, bob, draw, dash),
-// gloved hands that wrap the real grip / handguard / magazine, aim down sights, full magazine reload, shell
-// ejection, hitscan shooting with head/body zones, and the hook Dead Eye uses to fire guaranteed shots.
-// -------------------------------------------------------------------------------------------------------------
 public class WeaponController : MonoBehaviour
 {
     public static float AdsBlend { get; private set; }
@@ -211,7 +193,6 @@ public class WeaponController : MonoBehaviour
     public bool Reloading { get { return reloading; } }
     public bool RecentlyFired { get { return Time.unscaledTime - lastFire < 0.25f; } }
 
-    // ------------------------------------------------------------------ setup
     public void Init(PlayerController p, Camera c)
     {
         I = this;
@@ -276,13 +257,11 @@ public class WeaponController : MonoBehaviour
             mags[1].gameObject.SetActive(false);
         }
 
-        // hands + arms (all children of this transform, which is the camera)
         rHand = new HandWrap(transform, "R", glove);
         lHand = new HandWrap(transform, "L", glove);
         for (int i = 0; i < 4; i++)
             arm[i] = Prim(PrimitiveType.Capsule, "Arm" + i, transform, Vector3.zero, Vector3.zero, Vector3.one * 0.05f, sleeve);
 
-        // aim-down-sights pose: put the rear and front sight on the camera axis
         float th = Mathf.Atan2(parts.SightFront.y - parts.SightRear.y, parts.SightFront.z - parts.SightRear.z) * Mathf.Rad2Deg;
         adsRot = Quaternion.Euler(th, 0f, 0f);
         adsPos = new Vector3(0f, -0.011f, 0.30f) - adsRot * new Vector3(0f, parts.SightRear.y, parts.SightRear.z);
@@ -366,7 +345,6 @@ public class WeaponController : MonoBehaviour
             tracers[i] = lr;
         }
 
-        // spent brass
         var brass = GameMaterials.Lit(new Color(0.85f, 0.62f, 0.2f), 0.7f, 0.9f);
         casings = new Casing[12];
         for (int i = 0; i < casings.Length; i++)
@@ -377,7 +355,6 @@ public class WeaponController : MonoBehaviour
         }
     }
 
-    // ------------------------------------------------------------------ public hooks
     public void AddReserve(int n)
     {
         reserve = Mathf.Min(300, reserve + n);
@@ -390,7 +367,6 @@ public class WeaponController : MonoBehaviour
         if (audioSrc != null) { audioSrc.pitch = 0.9f; audioSrc.PlayOneShot(clickB, 0.7f); }
     }
 
-    // after dying: fresh mag, enough spare ammo to fight on, gun comes back up
     public void OnRespawn()
     {
         reloading = false; fell = false;
@@ -407,7 +383,6 @@ public class WeaponController : MonoBehaviour
         OnRespawn();
     }
 
-    // Dead Eye shot: aimed straight at a marked point. If nothing solid is in the way the mark is guaranteed to hit.
     public bool FireAt(Vector3 point, HitZone zone)
     {
         if (ammo <= 0) return false;
@@ -431,7 +406,6 @@ public class WeaponController : MonoBehaviour
         return true;
     }
 
-    // ------------------------------------------------------------------ gameplay
     void Update()
     {
         float dt = GameTime.RealDt;
@@ -514,7 +488,6 @@ public class WeaponController : MonoBehaviour
         audioSrc.PlayOneShot(tickClip, head ? 0.8f : 0.5f);
     }
 
-    // muzzle flash, tracer, sound, kick, brass: shared by normal and Dead Eye shots
     void FireFx(Vector3 end, float power)
     {
         lastFire = Time.unscaledTime;
@@ -596,7 +569,6 @@ public class WeaponController : MonoBehaviour
         tracerIdx = (tracerIdx + 1) % tracers.Length;
     }
 
-    // ------------------------------------------------------------------ reload
     void StartReload()
     {
         reloading = true; reloadT = 0f; fell = false;
@@ -618,18 +590,17 @@ public class WeaponController : MonoBehaviour
     void UpdateReload(float dt)
     {
         if (!reloading) return;
-        // a reload is cancelled if the player dies or Dead Eye takes over
         if (player.Frozen) { reloading = false; fell = false; UpdateHud(); return; }
         reloadT += dt;
         float t = reloadT;
-        Cue(0, t, 0.55f, clickA, 0.7f, 1f);      // mag release
-        Cue(1, t, 1.00f, clickB, 0.5f, 0.6f);    // old mag hits the ground
-        Cue(2, t, 2.18f, clickA, 0.9f, 1.1f);    // mag hooks in
-        Cue(3, t, TSeated, clickB, 0.9f, 1f);    // mag seated
+        Cue(0, t, 0.55f, clickA, 0.7f, 1f);
+        Cue(1, t, 1.00f, clickB, 0.5f, 0.6f);
+        Cue(2, t, 2.18f, clickA, 0.9f, 1.1f);
+        Cue(3, t, TSeated, clickB, 0.9f, 1f);
         if (reloadEmpty)
         {
-            Cue(4, t, 2.95f, clickA, 0.8f, 0.7f);  // bolt back
-            Cue(5, t, 3.08f, clickB, 1.0f, 0.9f);  // bolt forward
+            Cue(4, t, 2.95f, clickA, 0.8f, 0.7f);
+            Cue(5, t, 3.08f, clickB, 1.0f, 0.9f);
         }
         if (t >= reloadDur)
         {
@@ -648,7 +619,6 @@ public class WeaponController : MonoBehaviour
 
     static float Seg(float t, float a, float b) { return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, t)); }
 
-    // ------------------------------------------------------------------ viewmodel animation
     void LateUpdate()
     {
         if (player == null || gun == null) return;
@@ -664,7 +634,6 @@ public class WeaponController : MonoBehaviour
         float a = Mathf.SmoothStep(0f, 1f, ads);
         float hipK = 1f - 0.85f * a;
 
-        // walking: figure-eight bob with a little roll, plus slow breathing
         bobT += dt * (sprint ? 11f : 8.5f) * walkAmt;
         Vector3 bob = new Vector3(Mathf.Sin(bobT) * 0.012f, -Mathf.Abs(Mathf.Cos(bobT)) * 0.010f, Mathf.Sin(bobT * 2f) * 0.004f)
                       * (sprint ? 1.7f : 1f) * walkAmt * hipK;
@@ -677,12 +646,10 @@ public class WeaponController : MonoBehaviour
         Vector3 sprintPos = new Vector3(-0.08f, -0.07f, -0.03f) * s;
         Vector3 sprintRot = new Vector3(12f, -34f, -12f) * s;
 
-        // look sway: the gun lags behind the camera and settles back on a spring
         Vector2 ld = player.LookDeltaDeg;
         Vector3 swayTarget = new Vector3(Mathf.Clamp(ld.y * 1.4f, -9f, 9f), Mathf.Clamp(-ld.x * 1.4f, -9f, 9f), Mathf.Clamp(-ld.x * 0.6f, -6f, 6f)) * hipK;
         swayRot.Step(swayTarget * 0.6f, 85f, 11f, dt);
 
-        // strafing leans the gun
         strafeLean = Mathf.Lerp(strafeLean, TouchControls.Move.x, dt * 8f);
         Vector3 leanRot = new Vector3(0f, 0f, -strafeLean * 3.5f) * hipK;
         Vector3 leanPos = new Vector3(-strafeLean * 0.006f, 0f, 0f) * hipK;
@@ -696,18 +663,15 @@ public class WeaponController : MonoBehaviour
         kickRot.Step(Vector3.zero, 190f, 17f, dt);
         trigPull = Mathf.MoveTowards(trigPull, TouchControls.FireHeld ? 0.7f : 0f, dt * 10f);
 
-        // draw: the gun comes up from below with a small flick
         drawT = Mathf.Min(1f, drawT + dt / 0.65f);
         float dw = 1f - Mathf.SmoothStep(0f, 1f, drawT);
         Vector3 drawPos = new Vector3(0.03f, -0.26f, -0.06f) * dw;
         Vector3 drawRot = new Vector3(52f, -16f, 12f) * dw;
 
-        // dash: the gun is thrown back and tilted
         float db = player.DashBlend;
         Vector3 dashPos = new Vector3(0f, -0.025f, -0.05f) * db;
         Vector3 dashRot = new Vector3(-7f, 0f, 9f) * db;
 
-        // reload: the gun cants so the magwell faces the hand; during the charging handle it lifts slightly
         Vector3 relPos = Vector3.zero, relRot = Vector3.zero;
         if (reloading)
         {
@@ -728,7 +692,6 @@ public class WeaponController : MonoBehaviour
             }
         }
 
-        // keep the gun out of walls
         float dist = 1.4f;
         RaycastHit h;
         if (Physics.Raycast(camT.position, camT.forward, out h, 1.4f, WorldMask, QueryTriggerInteraction.Ignore)) dist = h.distance;
@@ -754,7 +717,6 @@ public class WeaponController : MonoBehaviour
         if (vis) m.SetPositionAndRotation(pos, rot);
     }
 
-    // ---- hand poses -------------------------------------------------------------------------------------
     HandPose ForePose(float open)
     {
         HandPose p = new HandPose();
@@ -891,12 +853,12 @@ public class WeaponController : MonoBehaviour
                 else if (t < 3.05f)
                 {
                     float p = Seg(t, 2.85f, 3.05f);
-                    lp = HandlePose(handle - fwd * 0.09f * p, Mathf.Lerp(0.5f, 0f, p));      // rack the bolt back
+                    lp = HandlePose(handle - fwd * 0.09f * p, Mathf.Lerp(0.5f, 0f, p));
                 }
                 else if (t < 3.13f)
                 {
                     float p = Seg(t, 3.05f, 3.13f);
-                    lp = HandlePose(handle - fwd * 0.09f * (1f - p), 0f);                    // let it slam forward
+                    lp = HandlePose(handle - fwd * 0.09f * (1f - p), 0f);
                 }
                 else
                 {
@@ -920,7 +882,6 @@ public class WeaponController : MonoBehaviour
         lHand.Apply(lp);
         rHand.Apply(RightGripPose());
 
-        // arms: two-bone IK from the shoulders to each wrist
         Vector3 wrR = transform.InverseTransformPoint(rHand.Wrist);
         Vector3 wrL = transform.InverseTransformPoint(lHand.Wrist);
         Vector3 shR = new Vector3(0.20f, -0.23f, -0.06f), shL = new Vector3(-0.21f, -0.23f, -0.06f);

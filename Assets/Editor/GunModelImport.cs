@@ -1,7 +1,6 @@
 using UnityEditor;
 using UnityEngine;
 
-// Makes the downloaded gun mesh readable so the magazine can be split off it at runtime.
 public class GunModelImport : AssetPostprocessor
 {
     public override uint GetVersion() { return 2; }

@@ -3,10 +3,6 @@ using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 
-// Finds the models and animations that tools/fetch_assets.sh downloads into
-// Assets/Resources/Downloaded/<pack>/ during CI and fits them into the game.
-// Everything is optional: when a pack is missing or something unexpected is inside it, the callers get
-// null/false and keep their built-in primitive version, so the game always works.
 public static class AssetLibrary
 {
     const string Root = "Downloaded/";
@@ -19,10 +15,8 @@ public static class AssetLibrary
     static readonly Dictionary<Material, Material> matCache = new Dictionary<Material, Material>();
     static List<CharEntry> characters;
 
-    // short description of how the gun model was picked and oriented
     public static string GunInfo = "gun: not loaded";
 
-    // ------------------------------------------------------------------ lookup
     public static GameObject[] Models(string pack)
     {
         GameObject[] m;
@@ -43,7 +37,6 @@ public static class AssetLibrary
         return list;
     }
 
-    // shortest-named model whose lower-case name passes the filter (shortest = the plain base variant)
     public static GameObject Best(string pack, System.Func<string, bool> filter)
     {
         GameObject best = null;
@@ -55,7 +48,6 @@ public static class AssetLibrary
         return best;
     }
 
-    // tries each keyword in order, returns the shortest-named model containing the first keyword that matches anything
     public static GameObject Pick(string pack, params string[] keywords)
     {
         foreach (var k in keywords)
@@ -90,7 +82,6 @@ public static class AssetLibrary
         return best;
     }
 
-    // first keyword (in order) that matches a clip name in the animation packs wins; shortest name among matches
     public static AnimationClip Clip(params string[] keywords)
     {
         foreach (var k in keywords)
@@ -106,7 +97,6 @@ public static class AssetLibrary
         return null;
     }
 
-    // same as Clip but a clip from the character's own pack is preferred (its bone names are guaranteed to match)
     static AnimationClip ClipFor(string pack, params string[] keywords)
     {
         foreach (var k in keywords)
@@ -117,7 +107,6 @@ public static class AssetLibrary
         return Clip(keywords);
     }
 
-    // all clips (every pack) whose name contains the key
     public static List<AnimationClip> ClipsMatching(string key)
     {
         var list = new List<AnimationClip>();
@@ -127,7 +116,6 @@ public static class AssetLibrary
         return list;
     }
 
-    // A character is only usable if its idle clip really moves its bones (a clip that doesn't bind leaves it in a T-pose).
     static bool BindsOk(GameObject prefab, AnimationClip idle)
     {
         if (idle == null) return false;
@@ -162,7 +150,6 @@ public static class AssetLibrary
         return characters;
     }
 
-    // ------------------------------------------------------------------ preparing instances
     static void Strip(GameObject go)
     {
         foreach (var c in go.GetComponentsInChildren<Collider>(true)) Object.Destroy(c);
@@ -170,8 +157,6 @@ public static class AssetLibrary
         foreach (var l in go.GetComponentsInChildren<Light>(true)) Object.Destroy(l);
     }
 
-    // Imported materials can reference shaders that aren't in the build, so every material is rebuilt from the
-    // project's own URP Lit base material, keeping only the original colour and texture.
     static void FixMaterials(GameObject go)
     {
         foreach (var r in go.GetComponentsInChildren<Renderer>(true))
@@ -226,9 +211,6 @@ public static class AssetLibrary
 
     public static Vector3 SizeOf(GameObject go) { return RendererBounds(go).size; }
 
-    // ------------------------------------------------------------------ static props (roads, buildings, cars)
-    // Instantiates a model, scales it, centres it on x/z and sits it on y = 0. The returned pivot can be moved and
-    // rotated freely. The parent must sit at the world origin with no rotation (it is only used for tidiness).
     public static Transform Place(GameObject prefab, Transform parent, float scale, bool castShadows)
     {
         var pivot = new GameObject(prefab.name).transform;
@@ -250,8 +232,6 @@ public static class AssetLibrary
         return pivot;
     }
 
-    // A parked vehicle from the car kit, rotated so its long side runs along local Z and scaled to targetLength.
-    // size = final footprint (x width, y height, z length). Returns null when the car kit isn't there.
     public static Transform PlaceCar(Transform parent, int index, float targetLength, out Vector3 size)
     {
         size = new Vector3(1.9f, 1.5f, targetLength);
@@ -267,7 +247,6 @@ public static class AssetLibrary
             var inst = pivot.GetChild(0);
             if (raw.x > raw.z)
             {
-                // long axis on X: turn the model inside the pivot so the pivot's own Z is the long axis
                 inst.localRotation = Quaternion.Euler(0f, 90f, 0f);
                 var b = RendererBounds(pivot.gameObject);
                 inst.localPosition = inst.localPosition + new Vector3(-b.center.x, -b.min.y, -b.center.z);
@@ -285,10 +264,6 @@ public static class AssetLibrary
         }
     }
 
-    // ------------------------------------------------------------------ guns
-    // Builds an oriented gun model, detached, with local coordinates:
-    //   barrel along +Z with the muzzle at the +Z end, up = +Y (magazine and grip hang towards -Y),
-    //   bounds centre at 'want'. lengthOverride <= 0 picks a length from the model's proportions.
     static GameObject BuildOriented(GameObject prefab, float lengthOverride, Vector3 want, out Vector3 muzzleLocal, out string how)
     {
         muzzleLocal = new Vector3(0f, want.y + 0.04f, want.z + 0.45f);
@@ -302,8 +277,6 @@ public static class AssetLibrary
             Prepare(inst);
             inst.transform.SetParent(pivot, false);
             inst.transform.localPosition = Vector3.zero;
-            // KEEP the rotation the model was imported with. Blender FBX files carry a -90 degree X rotation on the
-            // root object; resetting it to identity lays the whole gun on its side (magazine pointing sideways).
             inst.transform.localRotation = prefab.transform.localRotation;
             foreach (var r in inst.GetComponentsInChildren<Renderer>())
             {
@@ -319,7 +292,6 @@ public static class AssetLibrary
             }
             else
             {
-                // fallback when the mesh is not readable: bounds only (cannot tell up from down)
                 how = "bounds";
                 var b0 = RendererBounds(pivotGo);
                 if (b0.size.x > b0.size.z && b0.size.x >= b0.size.y)
@@ -354,12 +326,9 @@ public static class AssetLibrary
         }
     }
 
-    // First-person gun. Returns false (and leaves nothing behind) if no usable model exists.
-    // muzzleLocal is the muzzle position in the gun's local space.
     public static bool TryGun(Transform gun, out Vector3 muzzleLocal)
     {
         muzzleLocal = new Vector3(0f, 0.012f, 0.70f);
-        // AssaultRifle_5 is the full-length black AK; the rest are fallbacks
         var prefab = Pick("guns", "assaultrifle_5", "ak47", "ak-47", "ak_47", "ak", "assault", "rifle", "smg", "machine");
         if (prefab == null && Models("guns").Length > 0) prefab = Models("guns")[0];
         if (prefab == null) return false;
@@ -373,8 +342,6 @@ public static class AssetLibrary
         return true;
     }
 
-    // A gun for an enemy to carry: picks the first keyword that matches a model name. Parented under 'parent',
-    // barrel along +Z, centre a quarter-length in front of the parent's origin (so the parent can sit at the hand).
     public static GameObject BuildEnemyGun(Transform parent, string[] keywords, float length, out Vector3 muzzleLocal)
     {
         muzzleLocal = new Vector3(0f, 0f, length * 0.5f);
@@ -389,8 +356,6 @@ public static class AssetLibrary
         return go;
     }
 
-    // ---- gun orientation helpers ---------------------------------------------------------------------------
-    // world-space vertices of every mesh under go; null if any mesh is not readable
     static List<Vector3> WorldVertices(GameObject go)
     {
         var list = new List<Vector3>();
@@ -419,7 +384,6 @@ public static class AssetLibrary
         return i == 0 ? Vector3.right : (i == 1 ? Vector3.up : Vector3.forward);
     }
 
-    // cross-section (height x width) of the model within the rear or front 12% of its length
     static float EndArea(List<Vector3> P, Vector3 eL, Vector3 eH, Vector3 eW, float lo, float hi, bool rear)
     {
         float span = hi - lo;
@@ -439,9 +403,6 @@ public static class AssetLibrary
         return (hMax - hMin) * (wMax - wMin);
     }
 
-    // Works out which model axis is the barrel (longest), which is height (second), which end is the muzzle
-    // (thinner end) and which side is up (the magazine and grip hang below the barrel line, the sights stick up).
-    // fix is the rotation to apply so that barrel -> +Z (muzzle at +Z) and up -> +Y.
     static bool OrientFromVertices(GameObject go, out Quaternion fix)
     {
         fix = Quaternion.identity;
@@ -453,7 +414,7 @@ public static class AssetLibrary
         Vector3 size = mx - mn;
 
         int[] ax = { 0, 1, 2 };
-        System.Array.Sort(ax, (a, b) => size[b].CompareTo(size[a]));   // longest first
+        System.Array.Sort(ax, (a, b) => size[b].CompareTo(size[a]));
         Vector3 eL = AxisVec(ax[0]);
         Vector3 eH = AxisVec(ax[1]);
         Vector3 eW = Vector3.Cross(eH, eL);
@@ -464,7 +425,6 @@ public static class AssetLibrary
             float l = Vector3.Dot(P[i], eL);
             if (l < lo) lo = l; if (l > hi) hi = l;
         }
-        // muzzle end = the end with the smaller cross-section; it has to point along +eL
         float rear = EndArea(P, eL, eH, eW, lo, hi, true);
         float front = EndArea(P, eL, eH, eW, lo, hi, false);
         if (front > rear)
@@ -474,7 +434,6 @@ public static class AssetLibrary
             float t = -lo; lo = -hi; hi = t;
         }
 
-        // up: median height of the front 30% is the barrel line; the side that sticks out further is the magazine/grip
         var hs = new List<float>();
         float hMin = float.MaxValue, hMax = float.MinValue;
         for (int i = 0; i < P.Count; i++)
@@ -486,13 +445,12 @@ public static class AssetLibrary
         if (hs.Count < 3) return false;
         hs.Sort();
         float med = hs[hs.Count / 2];
-        if ((hMax - med) > (med - hMin)) eH = -eH;     // the big side points along +eH, so flip: it must be -Y
+        if ((hMax - med) > (med - hMin)) eH = -eH;
 
         fix = Quaternion.Inverse(Quaternion.LookRotation(eL, eH));
         return true;
     }
 
-    // true when the +Z end of the model is the thinner (barrel) end. Only used when the vertex method is unavailable.
     static bool MuzzleForward(GameObject go, Bounds b)
     {
         float span = b.size.z;
@@ -512,7 +470,6 @@ public static class AssetLibrary
         return (fMax - fMin) <= (rMax - rMin);
     }
 
-    // centre of the front-most vertices (the muzzle), in the same space as the model's world positions
     static bool MuzzleFromVertices(GameObject go, out Vector3 muzzle)
     {
         muzzle = Vector3.zero;
@@ -528,7 +485,6 @@ public static class AssetLibrary
         return true;
     }
 
-    // ------------------------------------------------------------------ enemy characters
     static Transform FindHand(Transform root)
     {
         foreach (var t in root.GetComponentsInChildren<Transform>(true))
@@ -542,9 +498,6 @@ public static class AssetLibrary
         return null;
     }
 
-    // Builds a character model under 'parent' with a locomotion animator (idle / move / aim / hit / death).
-    // 'hand' is the right-hand bone when one can be found (null otherwise). Returns false when no character
-    // model was downloaded. The pivot is always named "Character" (Enemy looks it up to build the CharacterRig).
     public static bool TryCharacter(Transform parent, int index, float height, out CharacterAnim anim, out Transform hand)
     {
         anim = null;
@@ -582,7 +535,6 @@ public static class AssetLibrary
             if (idle != null)
             {
                 var move = ClipFor(p, "jog_fwd_loop", "jog_fwd", "jog", "sprint_loop", "run", "walk_loop", "walk");
-                // rifle-style clips first if a pack has them; otherwise the pistol aim pose (CharacterRig puts both hands on the gun anyway)
                 var aim = ClipFor(p, "rifle_aim_neutral", "rifle_aim", "rifle_idle", "pistol_aim_neutral", "pistol_idle_loop", "pistol_idle", "pistol_aim", "aim");
                 var hit = ClipFor(p, "hit_chest", "hit_head", "hit_");
                 var deaths = ClipsMatching("death");
@@ -605,11 +557,9 @@ public static class AssetLibrary
     }
 }
 
-// Blends idle / move / aim / hit / death clips on a character without needing an AnimatorController.
-// Driven by Enemy through Tick(dt, ...) so the whole thing follows the world's time scale.
 public class CharacterAnim : MonoBehaviour
 {
-    const int N = 5;                      // 0 idle, 1 move, 2 aim, 3 hit, 4 death
+    const int N = 5;
     PlayableGraph graph;
     AnimationMixerPlayable mixer;
     readonly AnimationClipPlayable[] pl = new AnimationClipPlayable[N];
@@ -662,7 +612,6 @@ public class CharacterAnim : MonoBehaviour
         hitCool = 0.7f;
     }
 
-    // returns true when a death clip is playing
     public bool Die()
     {
         if (!ready) return false;

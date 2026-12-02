@@ -1,11 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Dead Eye: time almost stops, the player marks targets (head or body) by tapping FIRE while aiming near them,
-// then taps DEAD EYE again to execute every mark in order. The camera snaps to each mark and the shot is
-// guaranteed to land unless solid geometry is in the way. A Dead Eye headshot is an instant kill; outside Dead Eye
-// a headshot only does bonus damage (see Enemy.TakeHit).
-// The meter fills from kills, headshots, hits and close calls, and drains while targeting.
 public class DeadEye : MonoBehaviour
 {
     public static DeadEye I { get; private set; }
@@ -15,8 +10,8 @@ public class DeadEye : MonoBehaviour
     const int MaxMarks = 8;
     const int WorldMask = ~((1 << 2) | (1 << 8) | (1 << 9));
 
-    public bool Active { get; private set; }       // targeting
-    public bool Executing { get; private set; }    // firing the marks
+    public bool Active { get; private set; }
+    public bool Executing { get; private set; }
     public float Meter { get; private set; }
     public int MarkCount { get { return marks.Count; } }
 
@@ -133,7 +128,6 @@ public class DeadEye : MonoBehaviour
         TouchControls.I.SetMarks(screen, heads, 0);
     }
 
-    // eligibility + score of one zone: pixel distance from the crosshair (heads get a bonus), false if it cannot be marked
     bool ScoreZone(HitZone z, bool head, Camera cam, Vector2 center, float assist, out float score)
     {
         score = 0f;
@@ -208,7 +202,7 @@ public class DeadEye : MonoBehaviour
             if (execTimer <= 0f && (player.AngleTo(pt) < 5f || aimTime > 0.25f))
             {
                 if (weapon.FireAt(pt, m.Zone)) execIdx++;
-                else execIdx = marks.Count;      // out of ammo
+                else execIdx = marks.Count;
                 execTimer = 0.17f;
                 aimTime = 0f;
             }

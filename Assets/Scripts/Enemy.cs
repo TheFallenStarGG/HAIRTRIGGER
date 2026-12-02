@@ -5,12 +5,11 @@ using UnityEngine.Rendering;
 
 public enum EnemyType { Grunt, Shotgunner, Sniper, Heavy, Boss }
 
-// A hit box on an enemy. Every enemy has a body zone and a head zone; the head zone is where Dead Eye one-shots.
 public class HitZone : MonoBehaviour
 {
     public Enemy Owner;
     public bool Head;
-    public float AimUp;      // body zones: aim this far above the collider centre (chest instead of belly)
+    public float AimUp;
 
     public Vector3 Center
     {
@@ -23,7 +22,6 @@ public class HitZone : MonoBehaviour
     }
 }
 
-// A slow, visible, dodgeable bullet. Moves on world time, so it crawls while time is slowed and freezes in Dead Eye.
 public class EnemyBullet : MonoBehaviour
 {
     public static readonly List<EnemyBullet> All = new List<EnemyBullet>();
@@ -127,8 +125,6 @@ public class EnemyBullet : MonoBehaviour
     }
 }
 
-// One hostile. Uses a NavMeshAgent for movement (baked at runtime by LevelBuilder), telegraphs every attack with a
-// laser line so the player can read and dodge it, and does everything on world time (GameTime.Dt).
 public class Enemy : MonoBehaviour
 {
     public static readonly List<Enemy> All = new List<Enemy>();
@@ -147,7 +143,6 @@ public class Enemy : MonoBehaviour
     public float Telegraph01 { get; private set; }
     public float HeightScale { get { return k; } }
 
-    // ---- stats
     float hp, maxHp, headMult, speed, height, k, bulletSpeed, bulletDmg, bulletSize, spread, telegraph, lockTime;
     float coolMin, coolMax, rangeLo, rangeHi, burstGap, leadK, turnRate, maxRange;
     int burst, pellets;
@@ -157,12 +152,11 @@ public class Enemy : MonoBehaviour
     float gunLen;
     int dropAmmoPct, dropHealthPct;
 
-    // ---- parts
     Transform tr;
     NavMeshAgent agent;
     bool agentOk;
     CharacterAnim anim;
-    CharacterRig rig;          // two-handed weapon hold (spine twist + arm IK)
+    CharacterRig rig;
     Transform handBone, gunT, muzzleT;
     LineRenderer laser;
     Transform flashObj;
@@ -172,7 +166,6 @@ public class Enemy : MonoBehaviour
     bool hasModel;
     float yawAtDeath;
 
-    // ---- state
     Atk atk = Atk.Cool;
     float atkT, shotT, reactDelay, losT, repathT, strafeT, flash, deadT;
     int shotsLeft, attackCount;
@@ -187,7 +180,6 @@ public class Enemy : MonoBehaviour
         get { return muzzleT != null ? muzzleT.position : transform.position + Vector3.up * 1.4f * k; }
     }
 
-    // ------------------------------------------------------------------ creation
     public static Enemy Spawn(EnemyType type, Vector3 pos, int zoneId)
     {
         NavMeshHit nh;
@@ -195,7 +187,7 @@ public class Enemy : MonoBehaviour
         var go = new GameObject(type.ToString());
         go.layer = 8;
         go.transform.position = pos;
-        go.transform.rotation = Quaternion.Euler(0f, 180f, 0f);   // facing back towards where the player comes from
+        go.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
         var e = go.AddComponent<Enemy>();
         e.Type = type;
         e.ZoneId = zoneId;
@@ -260,7 +252,6 @@ public class Enemy : MonoBehaviour
         speed *= Random.Range(0.93f, 1.07f);
         k = height / 1.8f;
 
-        // ---- hit zones
         var body = new GameObject("Body");
         body.layer = 8;
         body.transform.SetParent(tr, false);
@@ -278,7 +269,6 @@ public class Enemy : MonoBehaviour
         HeadZone = head.AddComponent<HitZone>();
         HeadZone.Owner = this; HeadZone.Head = true;
 
-        // ---- visuals
         try { hasModel = AssetLibrary.TryCharacter(tr, charCounter++, height, out anim, out handBone); }
         catch (System.Exception e) { Debug.LogWarning("Enemy model failed: " + e.Message); hasModel = false; anim = null; }
         if (!hasModel) BuildPrimitiveBody();
@@ -296,7 +286,6 @@ public class Enemy : MonoBehaviour
 
         BuildGun();
 
-        // ---- navigation
         if (!stationary)
         {
             agent = gameObject.AddComponent<NavMeshAgent>();
@@ -372,7 +361,6 @@ public class Enemy : MonoBehaviour
         }
     }
 
-    // ------------------------------------------------------------------ control
     public void Wake(float delay)
     {
         if (IsAwake || IsDead) return;
@@ -385,7 +373,7 @@ public class Enemy : MonoBehaviour
     {
         if (IsDead) return false;
         float d = head ? dmg * headMult : dmg;
-        if (head && deadEye) d = Type == EnemyType.Boss ? maxHp * 0.28f : hp + 1f;   // Dead Eye headshot = instant kill
+        if (head && deadEye) d = Type == EnemyType.Boss ? maxHp * 0.28f : hp + 1f;
         hp -= d;
         flash = 0.08f;
         if (!IsAwake) Wake(0f);
@@ -418,11 +406,9 @@ public class Enemy : MonoBehaviour
         if (Type == EnemyType.Boss) GameManager.PlaySfx(GameManager.BossClip, tr.position, 1f, 1f);
     }
 
-    // chance-based drop, decided by GameManager
     public int AmmoDropPct { get { return dropAmmoPct; } }
     public int HealthDropPct { get { return dropHealthPct; } }
 
-    // ------------------------------------------------------------------ per frame
     void Update()
     {
         float rdt = GameTime.RealDt, dt = GameTime.Dt;
@@ -455,7 +441,6 @@ public class Enemy : MonoBehaviour
             return;
         }
 
-        // line of sight (a few times a second is plenty)
         losT -= rdt;
         if (losT <= 0f)
         {
@@ -465,7 +450,6 @@ public class Enemy : MonoBehaviour
             hasLos = !Physics.Raycast(eye, dd.normalized, dd.magnitude, LosMask, QueryTriggerInteraction.Ignore);
         }
 
-        // ---- attack state machine
         switch (atk)
         {
             case Atk.Cool:
@@ -506,7 +490,6 @@ public class Enemy : MonoBehaviour
                 break;
         }
 
-        // ---- movement
         bool moving = false;
         if (agentOk && agent.enabled)
         {
@@ -518,7 +501,6 @@ public class Enemy : MonoBehaviour
             moving = !agent.isStopped && agent.hasPath && !agent.pathPending && agent.remainingDistance > agent.stoppingDistance + 0.35f;
         }
 
-        // ---- facing
         bool engaged = (hasLos && dist < 45f) || atk != Atk.Cool;
         if (engaged || stationary) FaceToward(flat, turnRate);
         else if (agentOk && agent.enabled && agent.desiredVelocity.sqrMagnitude > 0.01f)
@@ -559,7 +541,6 @@ public class Enemy : MonoBehaviour
         tr.rotation = Quaternion.RotateTowards(tr.rotation, want, degPerSec * GameTime.Dt);
     }
 
-    // ------------------------------------------------------------------ navigation
     void Navigate(PlayerController pl, float dist)
     {
         repathT -= GameTime.Dt;
@@ -567,7 +548,6 @@ public class Enemy : MonoBehaviour
 
         if (Type == EnemyType.Shotgunner || Type == EnemyType.Heavy)
         {
-            // rush the player
             if (repathT <= 0f)
             {
                 repathT = 0.35f;
@@ -603,7 +583,6 @@ public class Enemy : MonoBehaviour
         }
     }
 
-    // a spot at a good range from the player that has a clear line of fire; the nearest one wins
     void FindCombatSpot(Vector3 pp)
     {
         Vector3 best = pp;
@@ -624,7 +603,6 @@ public class Enemy : MonoBehaviour
         agent.SetDestination(best);
     }
 
-    // ------------------------------------------------------------------ shooting
     Vector3 ComputeAim(PlayerController pl)
     {
         Vector3 target = pl.transform.position + Vector3.up * 1.15f;
@@ -651,7 +629,7 @@ public class Enemy : MonoBehaviour
     void FireShot(PlayerController pl)
     {
         Vector3 origin = MuzzlePos;
-        if (!fanAttack && burst > 1) aimPos = Vector3.Lerp(aimPos, ComputeAim(pl), 0.08f);   // bursts creep after a moving target
+        if (!fanAttack && burst > 1) aimPos = Vector3.Lerp(aimPos, ComputeAim(pl), 0.08f);
         Vector3 baseDir = (aimPos - origin).normalized;
 
         if (Type == EnemyType.Shotgunner)
@@ -686,8 +664,6 @@ public class Enemy : MonoBehaviour
         return (dir + Random.insideUnitSphere * Mathf.Tan(deg * Mathf.Deg2Rad)).normalized;
     }
 
-    // The gun is held with both hands (CharacterRig: spine twist + two-bone arm IK) and always points where the
-    // enemy is aiming. Falls back to the old hand-attached gun if the arm bones can't be found.
     void LateUpdate()
     {
         if (gunT == null || IsDead) return;
@@ -701,8 +677,8 @@ public class Enemy : MonoBehaviour
         Vector3 want;
         if (atk != Atk.Cool && IsAwake) want = aimPos - pos;
         else if (IsAwake && hasLos && gm != null && gm.Active && gm.Player != null)
-            want = gm.Player.transform.position + Vector3.up * 1.15f - pos;      // weapon up while they have a line on you
-        else want = tr.forward + Vector3.down * 0.18f;                              // relaxed, gun lowered
+            want = gm.Player.transform.position + Vector3.up * 1.15f - pos;
+        else want = tr.forward + Vector3.down * 0.18f;
         if (want.sqrMagnitude < 0.0001f) want = tr.forward;
 
         gunDirCur = Vector3.Slerp(gunDirCur, want.normalized, 1f - Mathf.Exp(-GameTime.RealDt * 12f));

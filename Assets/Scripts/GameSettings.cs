@@ -1,7 +1,6 @@
 using System.Globalization;
 using UnityEngine;
 
-// Saved player settings + touch-control layout. Everything persists in PlayerPrefs.
 public static class GameSettings
 {
     public enum Anchor { BL, BR, TR }
@@ -10,7 +9,7 @@ public static class GameSettings
     {
         public string Id, Name;
         public Anchor Anchor;
-        public Vector2 DefPos, Pos;   // canvas units (1920x1080 reference), measured from the anchor corner
+        public Vector2 DefPos, Pos;
         public float Size, Scale = 1f;
     }
 
@@ -27,8 +26,8 @@ public static class GameSettings
         Make("pause",   "PAUSE",    Anchor.TR,  -70f,  -60f,  80f),
     };
 
-    public static float Sensitivity = 1f;   // multiplies PlayerController.LookSensitivity
-    public static float Opacity = 1f;       // touch button opacity
+    public static float Sensitivity = 1f;
+    public static float Opacity = 1f;
     public static float Volume = 1f;
     public static bool ShowFps = true;
 
